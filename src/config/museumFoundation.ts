@@ -36,7 +36,9 @@ export type DriveAccountId = Brand<string, 'DriveAccountId'>;
 
 export type FloorKind = 'group-ground' | 'friend';
 
-export const GROUND_FLOOR_ID = 'floor-ground' as FloorId;
+export type GroundFloorId = Brand<'floor-ground', 'FloorId'>;
+
+export const GROUND_FLOOR_ID: GroundFloorId = 'floor-ground' as GroundFloorId;
 
 export const PROJECT_META = {
   title: 'The Museum of Memories',
@@ -52,14 +54,26 @@ export const V1_STRUCTURE = {
   dynamicSlotCapacity: false,
 } as const;
 
-export interface FloorIdentityRecord {
-  readonly floorId: FloorId;
-  readonly kind: FloorKind;
-  /** Mutable presentation order only. Changing displayOrder must never mutate floorId or slotIds. */
+export interface GroundFloorIdentityRecord {
+  readonly floorId: GroundFloorId;
+  readonly kind: 'group-ground';
+  /** Mutable presentation order only. Changing displayOrder must never mutate floorId. */
   readonly displayOrder: number;
-  /** Distinct friend record reference for Friend Floors; omitted for the Ground Floor. */
-  readonly friendId?: FriendId;
+  readonly friendId?: never;
 }
+
+export interface FriendFloorIdentityRecord {
+  readonly floorId: FloorId;
+  readonly kind: 'friend';
+  /** Mutable presentation order only. Changing displayOrder must never mutate floorId or friendId. */
+  readonly displayOrder: number;
+  /** Distinct friend record reference required for Friend Floors; never equal to floorId. */
+  readonly friendId: FriendId;
+}
+
+export type FloorIdentityRecord =
+  | GroundFloorIdentityRecord
+  | FriendFloorIdentityRecord;
 
 export interface FloorSpec {
   readonly kind: FloorKind;
@@ -171,6 +185,7 @@ export const DISTINCT_IDENTIFIERS: readonly IdentifierRole[] = [
  */
 const FRIEND_OPAQUE_TOKEN_PATTERN = /^(?=.*[a-z])[a-z0-9](?:[a-z0-9-]{6,62}[a-z0-9])$/;
 const FRIEND_FLOOR_ID_PATTERN = /^floor-friend-(?=.*[a-z])[a-z0-9](?:[a-z0-9-]{6,62}[a-z0-9])$/;
+const FRIEND_ID_PATTERN = /^friend-(?=.*[a-z])[a-z0-9](?:[a-z0-9-]{6,62}[a-z0-9])$/;
 const SLOT_ID_PARSE_PATTERN = /^([a-z0-9-]+)::slot-(\d{3})$/;
 
 function assertValidOpaqueFriendToken(token: string): void {
@@ -210,11 +225,18 @@ export function createFriendId(opaqueToken?: string): FriendId {
   return `friend-${opaqueToken}` as FriendId;
 }
 
+export function isValidFriendId(value: string): value is FriendId {
+  return FRIEND_ID_PATTERN.test(value);
+}
+
 export function isValidFloorId(value: string): value is FloorId {
   return value === GROUND_FLOOR_ID || FRIEND_FLOOR_ID_PATTERN.test(value);
 }
 
 export function getFloorKindFromId(floorId: FloorId): FloorKind {
+  if (!isValidFloorId(floorId)) {
+    throw new RangeError(`Invalid floor ID: ${String(floorId)}`);
+  }
   return floorId === GROUND_FLOOR_ID ? 'group-ground' : 'friend';
 }
 
@@ -224,19 +246,91 @@ export function getFixedSlotCountForFloor(kind: FloorKind): number {
     : V1_STRUCTURE.friendFloorSlotCount;
 }
 
-export function reorderFloorDisplay(
-  floor: FloorIdentityRecord,
-  nextDisplayOrder: number
-): FloorIdentityRecord {
-  if (!Number.isInteger(nextDisplayOrder) || nextDisplayOrder < 0) {
+function assertValidDisplayOrder(displayOrder: unknown): asserts displayOrder is number {
+  if (typeof displayOrder !== 'number' || !Number.isInteger(displayOrder) || displayOrder < 0) {
     throw new RangeError('Display order must be a non-negative integer.');
   }
+}
+
+/**
+ * Runtime guard enforcing discriminated FloorIdentityRecord invariants even if
+ * a caller bypasses TypeScript via type casts. Malformed records are rejected
+ * instead of falling through as Friend Floors.
+ */
+export function assertValidFloorIdentityRecord(
+  record: unknown
+): asserts record is FloorIdentityRecord {
+  if (typeof record !== 'object' || record === null || Array.isArray(record)) {
+    throw new TypeError('Floor identity record must be a non-null object.');
+  }
+
+  const candidate = record as Record<string, unknown>;
+  const { kind, floorId, displayOrder } = candidate;
+
+  assertValidDisplayOrder(displayOrder);
+
+  if (typeof floorId !== 'string' || !isValidFloorId(floorId)) {
+    throw new RangeError(`Invalid floor ID: ${String(floorId)}`);
+  }
+
+  if (kind === 'group-ground') {
+    if (floorId !== GROUND_FLOOR_ID) {
+      throw new RangeError('Ground floor kind must use floor-ground as its FloorId.');
+    }
+    if (Object.prototype.hasOwnProperty.call(candidate, 'friendId')) {
+      throw new TypeError('Ground floor record must not contain a friendId property.');
+    }
+    return;
+  }
+
+  if (kind === 'friend') {
+    if (floorId === GROUND_FLOOR_ID) {
+      throw new RangeError('Friend floor kind cannot use floor-ground as its FloorId.');
+    }
+    const { friendId } = candidate;
+    if (typeof friendId !== 'string' || !isValidFriendId(friendId)) {
+      throw new TypeError('Friend floor record must include a valid distinct FriendId.');
+    }
+    if (String(friendId) === String(floorId)) {
+      throw new RangeError('FriendId and FloorId must remain distinct identifiers.');
+    }
+    return;
+  }
+
+  throw new TypeError(`Invalid floor kind: ${String(kind)}`);
+}
+
+export function isValidFloorIdentityRecord(value: unknown): value is FloorIdentityRecord {
+  try {
+    assertValidFloorIdentityRecord(value);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function reorderFloorDisplay<T extends FloorIdentityRecord>(
+  floor: T,
+  nextDisplayOrder: number
+): T {
+  assertValidFloorIdentityRecord(floor);
+  assertValidDisplayOrder(nextDisplayOrder);
 
   // Only displayOrder changes; floorId, kind, and friendId stay strictly immutable.
+  if (floor.kind === 'group-ground') {
+    return {
+      floorId: floor.floorId,
+      kind: 'group-ground',
+      displayOrder: nextDisplayOrder,
+    } as T;
+  }
+
   return {
-    ...floor,
+    floorId: floor.floorId,
+    kind: 'friend',
     displayOrder: nextDisplayOrder,
-  };
+    friendId: floor.friendId,
+  } as T;
 }
 
 export function buildFloorSlotIds(floorId: FloorId, kind: FloorKind): readonly SlotId[] {

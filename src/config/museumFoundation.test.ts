@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  assertValidFloorIdentityRecord,
   buildFloorSlotIds,
   createFriendFloorId,
   createFriendId,
@@ -9,8 +10,14 @@ import {
   type DriveAccountId,
   type DriveFileId,
   type FloorIdentityRecord,
+  type FriendFloorIdentityRecord,
   getFixedSlotCountForFloor,
+  getFloorKindFromId,
+  GROUND_FLOOR_ID,
+  type GroundFloorIdentityRecord,
   isValidFloorId,
+  isValidFloorIdentityRecord,
+  isValidFriendId,
   isValidSlotId,
   type MediaId,
   reorderFloorDisplay,
@@ -84,30 +91,156 @@ test('generates unique opaque Friend Floor IDs independent of display order', ()
   assert.equal(isValidFloorId('floor-friend-12345678'), false);
 });
 
-test('reordering a Friend Floor preserves FloorId, FriendId, and every SlotId', () => {
+test('validates Ground and Friend Floor discriminated records and preserves identities on reorder', () => {
+  const groundRecord: GroundFloorIdentityRecord = {
+    floorId: GROUND_FLOOR_ID,
+    kind: 'group-ground',
+    displayOrder: 0,
+  };
+  assert.equal(isValidFloorIdentityRecord(groundRecord), true);
+  assert.doesNotThrow(() => assertValidFloorIdentityRecord(groundRecord));
+
+  const movedGround: GroundFloorIdentityRecord = reorderFloorDisplay(groundRecord, 1);
+  assert.equal(movedGround.kind, 'group-ground');
+  assert.equal(movedGround.floorId, GROUND_FLOOR_ID);
+  assert.equal(movedGround.displayOrder, 1);
+  assert.equal(groundRecord.displayOrder, 0);
+  assert.equal('friendId' in movedGround, false);
+
   const friendId = createFriendId('f9e8d7c6');
   const floorId = createFriendFloorId('a1b2c3d4');
-  const originalFloor: FloorIdentityRecord = {
+  assert.equal(isValidFriendId(friendId), true);
+  assert.equal(isValidFriendId('friend-01'), false);
+
+  const originalFloor: FriendFloorIdentityRecord = {
     floorId,
     kind: 'friend',
     displayOrder: 2,
     friendId,
   };
+  assert.equal(isValidFloorIdentityRecord(originalFloor), true);
   const originalSlots = buildFloorSlotIds(originalFloor.floorId, originalFloor.kind);
 
-  const movedFloor = reorderFloorDisplay(originalFloor, 3);
+  const movedFloor: FriendFloorIdentityRecord = reorderFloorDisplay(originalFloor, 3);
   const movedSlots = buildFloorSlotIds(movedFloor.floorId, movedFloor.kind);
 
   assert.equal(movedFloor.displayOrder, 3);
   assert.equal(originalFloor.displayOrder, 2);
+  assert.equal(movedFloor.kind, 'friend');
   assert.equal(movedFloor.floorId, originalFloor.floorId);
   assert.equal(movedFloor.friendId, originalFloor.friendId);
   assert.deepEqual(movedSlots, originalSlots);
 
   // FriendId and FloorId remain distinct identities
   assert.notEqual(String(friendId), String(floorId));
-  assert.throws(() => reorderFloorDisplay(originalFloor, -1), RangeError);
-  assert.throws(() => reorderFloorDisplay(originalFloor, 1.5), RangeError);
+});
+
+test('rejects invalid FloorIdentityRecord combinations even when bypassing TypeScript casts', () => {
+  const validFriendFloorId = createFriendFloorId('a1b2c3d4');
+  const validFriendId = createFriendId('f9e8d7c6');
+
+  const friendMissingId = {
+    floorId: validFriendFloorId,
+    kind: 'friend',
+    displayOrder: 1,
+  } as unknown as FloorIdentityRecord;
+
+  const groundWithFriendId = {
+    floorId: GROUND_FLOOR_ID,
+    kind: 'group-ground',
+    displayOrder: 0,
+    friendId: validFriendId,
+  } as unknown as FloorIdentityRecord;
+
+  const groundWithUndefinedFriendId = {
+    floorId: GROUND_FLOOR_ID,
+    kind: 'group-ground',
+    displayOrder: 0,
+    friendId: undefined,
+  } as unknown as FloorIdentityRecord;
+
+  const groundWithWrongFloorId = {
+    floorId: validFriendFloorId,
+    kind: 'group-ground',
+    displayOrder: 0,
+  } as unknown as FloorIdentityRecord;
+
+  const friendUsingGroundFloorId = {
+    floorId: GROUND_FLOOR_ID,
+    kind: 'friend',
+    displayOrder: 1,
+    friendId: validFriendId,
+  } as unknown as FloorIdentityRecord;
+
+  const friendWithInvalidFriendId = {
+    floorId: validFriendFloorId,
+    kind: 'friend',
+    displayOrder: 1,
+    friendId: '01',
+  } as unknown as FloorIdentityRecord;
+
+  const malformedKindRecord = {
+    floorId: validFriendFloorId,
+    kind: 'gallery-other',
+    displayOrder: 1,
+    friendId: validFriendId,
+  } as unknown as FloorIdentityRecord;
+
+  const negativeDisplayOrder = {
+    floorId: validFriendFloorId,
+    kind: 'friend',
+    displayOrder: -1,
+    friendId: validFriendId,
+  } as unknown as FloorIdentityRecord;
+
+  const fractionalDisplayOrder = {
+    floorId: validFriendFloorId,
+    kind: 'friend',
+    displayOrder: 1.5,
+    friendId: validFriendId,
+  } as unknown as FloorIdentityRecord;
+
+  assert.throws(() => assertValidFloorIdentityRecord(friendMissingId), /valid distinct FriendId/);
+  assert.throws(() => assertValidFloorIdentityRecord(groundWithFriendId), /must not contain a friendId/);
+  assert.throws(() => assertValidFloorIdentityRecord(groundWithUndefinedFriendId), /must not contain a friendId/);
+  assert.throws(() => assertValidFloorIdentityRecord(groundWithWrongFloorId), /must use floor-ground/);
+  assert.throws(() => assertValidFloorIdentityRecord(friendUsingGroundFloorId), /cannot use floor-ground/);
+  assert.throws(() => assertValidFloorIdentityRecord(friendWithInvalidFriendId), /valid distinct FriendId/);
+  assert.throws(() => assertValidFloorIdentityRecord(malformedKindRecord), /Invalid floor kind/);
+  assert.throws(() => assertValidFloorIdentityRecord(negativeDisplayOrder), RangeError);
+  assert.throws(() => assertValidFloorIdentityRecord(fractionalDisplayOrder), RangeError);
+  assert.throws(() => assertValidFloorIdentityRecord(null), TypeError);
+  assert.throws(() => assertValidFloorIdentityRecord([]), TypeError);
+
+  assert.equal(isValidFloorIdentityRecord(friendMissingId), false);
+  assert.equal(isValidFloorIdentityRecord(groundWithFriendId), false);
+  assert.equal(isValidFloorIdentityRecord(groundWithWrongFloorId), false);
+  assert.equal(isValidFloorIdentityRecord(friendUsingGroundFloorId), false);
+  assert.equal(isValidFloorIdentityRecord(malformedKindRecord), false);
+
+  // Reordering rejects invalid records and invalid display orders
+  assert.throws(() => reorderFloorDisplay(friendMissingId, 2), /valid distinct FriendId/);
+  assert.throws(() => reorderFloorDisplay(groundWithFriendId, 2), /must not contain a friendId/);
+  assert.throws(
+    () =>
+      reorderFloorDisplay(
+        { floorId: validFriendFloorId, kind: 'friend', displayOrder: 2, friendId: validFriendId },
+        -1
+      ),
+    RangeError
+  );
+  assert.throws(
+    () =>
+      reorderFloorDisplay(
+        { floorId: validFriendFloorId, kind: 'friend', displayOrder: 2, friendId: validFriendId },
+        1.5
+      ),
+    RangeError
+  );
+  assert.throws(
+    () => getFloorKindFromId('floor-invalid' as FloorIdentityRecord['floorId']),
+    RangeError
+  );
 });
 
 test('rejects invalid FloorId, malformed SlotId patterns, and mismatched floor kinds', () => {
