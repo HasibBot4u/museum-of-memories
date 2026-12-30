@@ -1,0 +1,44 @@
+# Dependencies
+node_modules/
+
+# Build output
+dist/
+build/
+coverage/
+
+# Environment files (allow .env.example only)
+.env
+.env.*
+!.env.example
+
+# Cloudflare / Wrangler local secrets and state
+.dev.vars
+.dev.vars.*
+.wrangler/
+wrangler.local.toml
+.cloudflare/
+
+# Private credentials, keys, and service account files
+*.pem
+*.key
+*.p12
+*.pfx
+*.crt
+*service-account*.json
+*service_account*.json
+*firebase-adminsdk*.json
+credentials.json
+client_secret*.json
+token.json
+secrets/
+
+# Local tooling and OS files
+.DS_Store
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.playwright-cli/
+.vscode/*
+!.vscode/extensions.json
+.idea/

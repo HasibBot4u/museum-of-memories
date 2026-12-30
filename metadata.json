@@ -1,0 +1,6 @@
+{
+  "name": "The Museum of Memories",
+  "description": "Phase 1 foundation for a mobile-first, interactive 3D museum website with fixed gallery architecture, Story Mode, and Free Mode planned for future phases.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
