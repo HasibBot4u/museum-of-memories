@@ -3,11 +3,17 @@ import assert from 'node:assert/strict';
 import {
   buildFloorSlotIds,
   createFriendFloorId,
+  createFriendId,
   createGroundFloorId,
   DISTINCT_IDENTIFIERS,
+  type DriveAccountId,
+  type DriveFileId,
+  type FloorIdentityRecord,
   getFixedSlotCountForFloor,
   isValidFloorId,
   isValidSlotId,
+  type MediaId,
+  reorderFloorDisplay,
   UPCOMING_MODES,
   V1_STRUCTURE,
 } from './museumFoundation';
@@ -20,7 +26,7 @@ test('V1 fixed capacities match confirmed requirements', () => {
   assert.equal(getFixedSlotCountForFloor('friend'), 20);
 });
 
-test('Ground Floor generates exactly 100 unique, stable SlotIds', () => {
+test('Ground Floor generates exactly 100 unique, stable SlotIds with valid boundaries', () => {
   const groundId = createGroundFloorId();
   assert.equal(groundId, 'floor-ground');
   assert.equal(isValidFloorId(groundId), true);
@@ -30,39 +36,125 @@ test('Ground Floor generates exactly 100 unique, stable SlotIds', () => {
   assert.equal(new Set(slots).size, 100);
   assert.equal(slots[0], 'floor-ground::slot-001');
   assert.equal(slots[99], 'floor-ground::slot-100');
-  assert.equal(slots.every((slot) => isValidSlotId(slot)), true);
+  assert.equal(slots.every((slot) => isValidSlotId(slot, 'group-ground')), true);
+
+  // Boundary checks: 001 and 100 valid; 000, 101, and 999 invalid
+  assert.equal(isValidSlotId('floor-ground::slot-001'), true);
+  assert.equal(isValidSlotId('floor-ground::slot-100'), true);
+  assert.equal(isValidSlotId('floor-ground::slot-000'), false);
+  assert.equal(isValidSlotId('floor-ground::slot-101'), false);
+  assert.equal(isValidSlotId('floor-ground::slot-999'), false);
 });
 
-test('Friend Floor generates exactly 20 unique, stable SlotIds', () => {
-  const friendId = createFriendFloorId(1);
-  assert.equal(friendId, 'floor-friend-01');
-  assert.equal(isValidFloorId(friendId), true);
+test('Friend Floor generates exactly 20 unique, stable SlotIds with valid boundaries', () => {
+  const friendFloorId = createFriendFloorId('a1b2c3d4');
+  assert.equal(friendFloorId, 'floor-friend-a1b2c3d4');
+  assert.equal(isValidFloorId(friendFloorId), true);
 
-  const slots = buildFloorSlotIds(friendId, 'friend');
+  const slots = buildFloorSlotIds(friendFloorId, 'friend');
   assert.equal(slots.length, 20);
   assert.equal(new Set(slots).size, 20);
-  assert.equal(slots[0], 'floor-friend-01::slot-001');
-  assert.equal(slots[19], 'floor-friend-01::slot-020');
-  assert.equal(slots.every((slot) => isValidSlotId(slot)), true);
+  assert.equal(slots[0], 'floor-friend-a1b2c3d4::slot-001');
+  assert.equal(slots[19], 'floor-friend-a1b2c3d4::slot-020');
+  assert.equal(slots.every((slot) => isValidSlotId(slot, 'friend')), true);
+
+  // Boundary checks: 001 and 020 valid; 000, 021, and 999 invalid
+  assert.equal(isValidSlotId(`${friendFloorId}::slot-001`), true);
+  assert.equal(isValidSlotId(`${friendFloorId}::slot-020`), true);
+  assert.equal(isValidSlotId(`${friendFloorId}::slot-000`), false);
+  assert.equal(isValidSlotId(`${friendFloorId}::slot-021`), false);
+  assert.equal(isValidSlotId(`${friendFloorId}::slot-999`), false);
 });
 
-test('rejects invalid floor index or mismatched floor kind', () => {
-  assert.throws(() => createFriendFloorId(0), RangeError);
-  assert.throws(() => createFriendFloorId(1.5), RangeError);
+test('generates unique opaque Friend Floor IDs independent of display order', () => {
+  const first = createFriendFloorId();
+  const second = createFriendFloorId();
+  assert.notEqual(first, second);
+  assert.equal(isValidFloorId(first), true);
+  assert.equal(isValidFloorId(second), true);
+
+  // Ordinal / display-index strings must be rejected as FloorId tokens
+  assert.throws(() => createFriendFloorId('01'), RangeError);
+  assert.throws(() => createFriendFloorId('2'), RangeError);
+  assert.throws(() => createFriendFloorId('12345678'), RangeError);
+  assert.throws(() => createFriendFloorId('UpperCase1'), RangeError);
+  assert.throws(() => createFriendFloorId('short1'), RangeError);
+  assert.equal(isValidFloorId('floor-friend-01'), false);
+  assert.equal(isValidFloorId('floor-friend-02'), false);
+  assert.equal(isValidFloorId('floor-friend-12345678'), false);
+});
+
+test('reordering a Friend Floor preserves FloorId, FriendId, and every SlotId', () => {
+  const friendId = createFriendId('f9e8d7c6');
+  const floorId = createFriendFloorId('a1b2c3d4');
+  const originalFloor: FloorIdentityRecord = {
+    floorId,
+    kind: 'friend',
+    displayOrder: 2,
+    friendId,
+  };
+  const originalSlots = buildFloorSlotIds(originalFloor.floorId, originalFloor.kind);
+
+  const movedFloor = reorderFloorDisplay(originalFloor, 3);
+  const movedSlots = buildFloorSlotIds(movedFloor.floorId, movedFloor.kind);
+
+  assert.equal(movedFloor.displayOrder, 3);
+  assert.equal(originalFloor.displayOrder, 2);
+  assert.equal(movedFloor.floorId, originalFloor.floorId);
+  assert.equal(movedFloor.friendId, originalFloor.friendId);
+  assert.deepEqual(movedSlots, originalSlots);
+
+  // FriendId and FloorId remain distinct identities
+  assert.notEqual(String(friendId), String(floorId));
+  assert.throws(() => reorderFloorDisplay(originalFloor, -1), RangeError);
+  assert.throws(() => reorderFloorDisplay(originalFloor, 1.5), RangeError);
+});
+
+test('rejects invalid FloorId, malformed SlotId patterns, and mismatched floor kinds', () => {
+  assert.equal(isValidFloorId(''), false);
+  assert.equal(isValidFloorId('floor-unknown'), false);
+  assert.equal(isValidFloorId('floor-ground-extra'), false);
+  assert.equal(isValidFloorId('floor-friend-'), false);
+  assert.equal(isValidFloorId('floor-friend--abcdef1'), false);
+
+  assert.equal(isValidSlotId(''), false);
+  assert.equal(isValidSlotId('floor-ground:slot-001'), false);
+  assert.equal(isValidSlotId('floor-ground::slot-1'), false);
+  assert.equal(isValidSlotId('floor-ground::slot-0001'), false);
+  assert.equal(isValidSlotId('floor-ground::slot-abc'), false);
+  assert.equal(isValidSlotId('floor-ground::slot-001-extra'), false);
+  assert.equal(isValidSlotId('floor-friend-01::slot-001'), false);
+  assert.equal(isValidSlotId('floor-ground::slot-001', 'friend'), false);
+  assert.equal(isValidSlotId('floor-friend-a1b2c3d4::slot-001', 'group-ground'), false);
+
   assert.throws(
     () => buildFloorSlotIds(createGroundFloorId(), 'friend'),
     /cannot use floor-ground/
   );
   assert.throws(
-    () => buildFloorSlotIds(createFriendFloorId(2), 'group-ground'),
+    () => buildFloorSlotIds(createFriendFloorId('a1b2c3d4'), 'group-ground'),
     /must use floor-ground/
   );
 });
 
-test('keeps all four core identifier roles distinct and marks modes upcoming', () => {
+test('keeps all six distinct identifier roles separate and marks modes upcoming', () => {
   const typeNames = DISTINCT_IDENTIFIERS.map((entry) => entry.typeName);
-  assert.deepEqual(typeNames, ['FloorId', 'SlotId', 'MediaId', 'DriveFileId']);
-  assert.equal(new Set(typeNames).size, 4);
+  assert.deepEqual(typeNames, [
+    'FloorId',
+    'FriendId',
+    'SlotId',
+    'MediaId',
+    'DriveFileId',
+    'DriveAccountId',
+  ]);
+  assert.equal(new Set(typeNames).size, 6);
+
+  // Compile-time distinct branded ID sanity checks
+  const mediaId = 'media-01' as MediaId;
+  const driveFileId = 'drive-file-01' as DriveFileId;
+  const driveAccountId = 'drive-account-01' as DriveAccountId;
+  assert.notEqual(String(mediaId), String(driveFileId));
+  assert.notEqual(String(driveFileId), String(driveAccountId));
 
   assert.equal(UPCOMING_MODES.length, 2);
   assert.equal(UPCOMING_MODES.every((mode) => mode.status === 'Upcoming'), true);

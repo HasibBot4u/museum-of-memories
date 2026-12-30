@@ -1,48 +1,46 @@
 # Phase 1 Checklist
 
-## Scope Boundaries
-- [x] Phase 1 only — no Phase 2 work started
-- [x] No 3D museum engine implemented
-- [x] No Story Mode or Free Mode interactivity implemented
-- [x] No Admin Panel implemented
-- [x] No Google Drive, Google Picker, OAuth, Supabase, Firebase, Firestore, authentication, or file uploads implemented
+Checks are separated into **Automated** (commands executed directly in the workspace) and **Manual / External** (requires GitHub, Cloudflare Dashboard, or real Android device verification). Items are marked `[x]` only when actually verified.
+
+## Scope & Safety Boundaries
+- [x] Phase 1 only — Phase 2 has not started
+- [x] Existing landing page design preserved without redesign
+- [x] No 3D museum engine, Story Mode, Free Mode, Admin Panel, or API endpoint implemented
+- [x] No Google Drive, Google Picker, OAuth, Supabase, Firebase, Firestore, auth, or uploads implemented
 - [x] No paid external services added
-- [x] No fake working buttons or mock APIs
-- [x] No personal photos, private videos, real friend names, or copyrighted assets included
-- [x] No permanent architecture, colour, lighting, or interior design decisions locked
+- [x] No personal photos, private videos, real friend names, or copyrighted assets committed
 
-## Build & Deployment Readiness
-- [x] React + TypeScript + Vite project structure
-- [x] `npm run dev` configured
-- [x] `npm run build` configured and outputs `dist/`
-- [x] `npm run preview` configured
-- [x] `npm run typecheck` configured (`tsc --noEmit`)
-- [x] Static frontend compatible with GitHub + Cloudflare Pages deployment
-- [x] Production frontend does not depend on Cloud Run or AI Studio hosting
+## Architecture & Configuration
+- [x] Production host locked to Cloudflare Workers Static Assets (`https://museum-of-memories.mdhosainp414.workers.dev`)
+- [x] Documentation updated to remove outdated Cloudflare Pages hosting instructions
+- [x] Roadmap consolidated to exactly 5 phases
+- [x] Root `wrangler.jsonc` created with `museum-of-memories`, compatibility date `2026-12-30`, `workers_dev`, `preview_urls`, observability, and SPA fallback (no secrets, no `main`)
+- [x] `vite.config.ts` uses `import.meta.dirname`, integrates `@cloudflare/vite-plugin`, and removes recursive `copy-unbundled-src-assets`
+- [x] Unused template dependencies (`@google/genai`, `express`, `dotenv`, `@types/express`) removed; build tools moved to `devDependencies`
+- [x] Misleading `lint` script removed; `clean` removes only `dist`
+- [x] `.gitignore` preserves secret/credential exclusions and does not ignore `bun.lock`
+- [x] `.env.example` contains placeholders only
+- [x] `metadata.json` capability (`MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API`) audited and documented as AI Studio compatibility only (unused by production build)
 
-## Documentation
-- [x] `README.md`
-- [x] `docs/PROJECT_CHARTER.md`
-- [x] `docs/V1_DECISIONS.md`
-- [x] `docs/ARCHITECTURE.md`
-- [x] `docs/PHASE_PLAN.md`
-- [x] `docs/SECURITY_BASELINE.md`
-- [x] `docs/PHASE1_CHECKLIST.md`
+## Domain Model (V1 Rules)
+- [x] Ground Floor fixed at exactly 100 slots (`slot-001`–`slot-100`); Friend Floors fixed at exactly 20 slots (`slot-001`–`slot-020`)
+- [x] All 6 distinct branded IDs defined (`FloorId`, `FriendId`, `SlotId`, `MediaId`, `DriveFileId`, `DriveAccountId`)
+- [x] Friend Floor `FloorId` is opaque and independent of `displayOrder`
+- [x] `isValidSlotId` enforces both syntax and numeric capacity bounds (`001–100` Ground, `001–020` Friend)
+- [x] `V1_DECISIONS.md` records both **Story → Free** and **Free → Story** transitions and blank-floor traversal
 
-## Security & Configuration
-- [x] `.gitignore` excludes `node_modules`, `dist`, `.env*` (except `.env.example`), `.dev.vars`, private credentials, service account files, and Cloudflare local secret files
-- [x] `.env.example` contains placeholder variable names only
-- [x] No real secrets or fabricated credentials anywhere in code or docs
+## Automated Verification (Executed in Workspace)
+- [x] `bun pm untrusted` run after dependency cleanup (zero blocked lifecycle scripts)
+- [x] `bun install` succeeded and updated root `bun.lock`
+- [x] `bun run typecheck` (`tsc --noEmit`) passed
+- [x] `bun run test` (`tsx --test src/config/museumFoundation.test.ts` — 7/7 passed)
+- [x] `bun run build` (`typecheck && test && vite build`) succeeded
+- [x] `bunx wrangler --version` verified (`4.177.0`)
+- [x] `dist/wrangler.json`, `dist/.assetsignore`, `dist/index.html`, and CSS/JS assets verified (zero Gemini/Express references)
+- [x] Browser check executed after repair edits (desktop `1440×900` and mobile `390×844`, 0 console errors/warnings, 0 overflow)
 
-## Initial Interface
-- [x] Displays "The Museum of Memories"
-- [x] Displays a short description of the project
-- [x] Displays a small Phase 1 development status
-- [x] Shows Story Mode and Free Mode as clearly marked **Upcoming** sections (not working controls)
-- [x] Responsive mobile-first layout verified on mobile and desktop viewports
-
-## Verification
-- [x] Pure domain foundation unit tests executed (`npx tsx --test src/config/museumFoundation.test.ts`)
-- [x] `npm run typecheck` executed after final edits
-- [x] `npm run build` executed after final edits and `dist/` inspected
-- [x] Browser check performed across desktop and mobile viewports
+## Manual / External Verification (To Be Confirmed by Owner)
+- [ ] Create/checkout `phase1-repair` branch in local Git clone of `HasibBot4u/museum-of-memories` and push changes
+- [ ] Confirm Cloudflare Workers build command (`bun run build`) and deploy command (`bunx wrangler deploy`) succeed from GitHub
+- [ ] Confirm live deployment at `https://museum-of-memories.mdhosainp414.workers.dev`
+- [ ] Manually inspect on a physical Android mobile browser

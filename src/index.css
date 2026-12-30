@@ -21,6 +21,7 @@
 
 @layer base {
   html {
+    /* Used strictly for Phase 1 in-page anchor links. Future Story Mode uses controlled scroll input and a deterministic timeline, not native smooth-scroll animation. */
     scroll-behavior: smooth;
     background-color: var(--color-canvas);
     color: var(--color-ink);

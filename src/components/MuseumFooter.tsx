@@ -14,7 +14,7 @@ export function MuseumFooter() {
           <span>{PROJECT_META.phaseLabel} Static Foundation</span>
         </p>
         <p>
-          Planned stack: Cloudflare Pages, Workers, Supabase, Google Drive, and
+          Planned stack: Cloudflare Workers, Supabase, Google Drive, and
           Three.js.
         </p>
       </div>

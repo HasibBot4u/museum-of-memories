@@ -1,14 +1,14 @@
 /**
  * Phase 1 domain foundation for The Museum of Memories.
  *
- * Holds locked V1 structural constants, distinct identifier types, and
- * copy descriptors used by the placeholder landing screen.
+ * Holds locked V1 structural constants, distinct branded identifier types,
+ * capacity-aware validators, and copy descriptors for the placeholder screen.
  *
  * Future phases will attach:
- * - Phase 2: 3D world coordinates & empty frame geometry per SlotId
- * - Phase 3: Story Mode timeline & Free Mode collision/movement controllers
- * - Phase 4: Supabase schema mapping & Cloudflare Workers API contracts
- * - Phase 5: Google Drive Museum Library & Google Picker import types
+ * - Phase 2: 3D palace architecture, floors, fixed coordinates & empty frames per SlotId
+ * - Phase 3: Character, camera, collision, Story Mode, Free Mode, transitions, media viewer & reset
+ * - Phase 4: Admin Panel, Supabase schema/auth/permissions & Google Drive Museum Library sync
+ * - Phase 5: Mobile optimization, performance, PWA, security hardening, backups & launch testing
  */
 
 /** Nominal brand helper so distinct museum IDs cannot be accidentally mixed. */
@@ -16,19 +16,27 @@ type Brand<TValue, TBrand extends string> = TValue & {
   readonly __brand: TBrand;
 };
 
-/** Physical file identifier inside Google Drive. Distinct from MediaId, SlotId, and FloorId. */
-export type DriveFileId = Brand<string, 'DriveFileId'>;
-
-/** Museum media record identifier stored in Supabase. Distinct from DriveFileId, SlotId, and FloorId. */
-export type MediaId = Brand<string, 'MediaId'>;
-
-/** Stable spatial frame identifier inside a floor. Distinct from DriveFileId, MediaId, and FloorId. */
-export type SlotId = Brand<string, 'SlotId'>;
-
-/** Stable identifier for the Ground Floor or an individual Friend Floor. */
+/** Stable opaque identifier for the Ground Floor or an individual Friend Floor. Never derived from display order. */
 export type FloorId = Brand<string, 'FloorId'>;
 
+/** Stable identifier for an individual friend record in Supabase. Distinct from FloorId. */
+export type FriendId = Brand<string, 'FriendId'>;
+
+/** Stable spatial frame identifier inside a specific floor. Distinct from FloorId, FriendId, MediaId, DriveFileId, and DriveAccountId. */
+export type SlotId = Brand<string, 'SlotId'>;
+
+/** Museum media record identifier stored in Supabase. Distinct from DriveFileId and DriveAccountId. */
+export type MediaId = Brand<string, 'MediaId'>;
+
+/** Physical file identifier inside Google Drive. Distinct from MediaId, SlotId, FloorId, FriendId, and DriveAccountId. */
+export type DriveFileId = Brand<string, 'DriveFileId'>;
+
+/** Google Drive account identifier owning or authorizing the dedicated Museum Library. */
+export type DriveAccountId = Brand<string, 'DriveAccountId'>;
+
 export type FloorKind = 'group-ground' | 'friend';
+
+export const GROUND_FLOOR_ID = 'floor-ground' as FloorId;
 
 export const PROJECT_META = {
   title: 'The Museum of Memories',
@@ -43,6 +51,15 @@ export const V1_STRUCTURE = {
   friendFloorSlotCount: 20,
   dynamicSlotCapacity: false,
 } as const;
+
+export interface FloorIdentityRecord {
+  readonly floorId: FloorId;
+  readonly kind: FloorKind;
+  /** Mutable presentation order only. Changing displayOrder must never mutate floorId or slotIds. */
+  readonly displayOrder: number;
+  /** Distinct friend record reference for Friend Floors; omitted for the Ground Floor. */
+  readonly friendId?: FriendId;
+}
 
 export interface FloorSpec {
   readonly kind: FloorKind;
@@ -82,13 +99,13 @@ export const UPCOMING_MODES: readonly UpcomingModeDescriptor[] = [
     name: 'Story Mode',
     status: 'Upcoming',
     summary:
-      'A guided, scroll-paced walkthrough through published memories with camera inspection while paused.',
+      'A guided walkthrough driven by controlled vertical scroll input and a deterministic timeline, with camera inspection while paused.',
     plannedBehaviours: [
       'Controlled vertical scroll input with a maximum progression speed',
       'Character and timeline stop whenever scroll input stops',
       'Visits only published, active, and available media slots',
-      'Empty slots remain visible but are not stopping points',
-      'Returns outside to the starting composition and resets cleanly',
+      'Empty frames remain visible; floors with no eligible media are traversed without stopping',
+      'After the last floor, returns outside to the starting composition and resets cleanly',
     ],
   },
   {
@@ -99,10 +116,10 @@ export const UPCOMING_MODES: readonly UpcomingModeDescriptor[] = [
       'Unrestricted physical exploration across walkable floors, including empty frames, with no teleportation.',
     plannedBehaviours: [
       'Virtual joystick controls Character movement',
-      'Separate touch-drag control rotates the Camera',
+      'Independent touch-drag control rotates the Camera',
       'Empty frames can be approached and inspected up close',
       'Physical movement respects collision and walkable boundaries',
-      'Transitioning from Story Mode preserves position, floor, orientation, camera, and door state',
+      'Story → Free preserves world state; Free → Story walks physically to the nearest future waypoint',
     ],
   },
 ] as const;
@@ -116,12 +133,17 @@ export interface IdentifierRole {
 export const DISTINCT_IDENTIFIERS: readonly IdentifierRole[] = [
   {
     typeName: 'FloorId',
-    scope: 'Identifies the Ground Floor or an individual Friend Floor',
+    scope: 'Opaque, stable identity for a floor (independent of display order)',
     origin: 'Supabase / spatial schema',
   },
   {
+    typeName: 'FriendId',
+    scope: 'Identifies an individual friend record separately from FloorId',
+    origin: 'Supabase database',
+  },
+  {
     typeName: 'SlotId',
-    scope: 'Identifies a fixed frame position inside a specific floor',
+    scope: 'Identifies a fixed frame position bound to a specific FloorId',
     origin: 'Museum floor layout',
   },
   {
@@ -134,25 +156,66 @@ export const DISTINCT_IDENTIFIERS: readonly IdentifierRole[] = [
     scope: 'Identifies the physical photo or video file in storage',
     origin: 'Google Drive (Museum Library)',
   },
+  {
+    typeName: 'DriveAccountId',
+    scope: 'Identifies the Google Drive account owning or authorizing the library',
+    origin: 'Google Drive authorization',
+  },
 ] as const;
 
-const FLOOR_ID_PATTERN = /^(floor-ground|floor-friend-[a-z0-9-]+)$/;
-const SLOT_ID_PATTERN = /^(floor-ground|floor-friend-[a-z0-9-]+)::slot-\d{3}$/;
+/**
+ * Friend Floor IDs must contain an opaque token (at least 8 chars, lowercase
+ * alphanumeric/hyphens, containing at least one letter, and never starting or
+ * ending with a hyphen). Purely ordinal values like "01" or "2" are rejected
+ * so display order can never become a FloorId.
+ */
+const FRIEND_OPAQUE_TOKEN_PATTERN = /^(?=.*[a-z])[a-z0-9](?:[a-z0-9-]{6,62}[a-z0-9])$/;
+const FRIEND_FLOOR_ID_PATTERN = /^floor-friend-(?=.*[a-z])[a-z0-9](?:[a-z0-9-]{6,62}[a-z0-9])$/;
+const SLOT_ID_PARSE_PATTERN = /^([a-z0-9-]+)::slot-(\d{3})$/;
 
-export function createGroundFloorId(): FloorId {
-  return 'floor-ground' as FloorId;
+function assertValidOpaqueFriendToken(token: string): void {
+  if (!FRIEND_OPAQUE_TOKEN_PATTERN.test(token)) {
+    throw new RangeError(
+      'Friend floor opaque token must be 8–64 lowercase alphanumeric/hyphen characters and include at least one letter (ordinal indices are not allowed).'
+    );
+  }
 }
 
-export function createFriendFloorId(index: number): FloorId {
-  if (!Number.isInteger(index) || index < 1) {
-    throw new RangeError('Friend floor index must be a positive integer.');
+export function createGroundFloorId(): FloorId {
+  return GROUND_FLOOR_ID;
+}
+
+/**
+ * Creates a stable, opaque Friend Floor ID independent of display order.
+ * Pass no argument to generate a new random UUID-backed ID, or pass an
+ * already-persisted opaque token (never a floor number or display index).
+ */
+export function createFriendFloorId(opaqueToken?: string): FloorId {
+  if (opaqueToken === undefined) {
+    const generated = globalThis.crypto.randomUUID().toLowerCase().replaceAll('-', '');
+    return `floor-friend-${generated}` as FloorId;
   }
-  const padded = String(index).padStart(2, '0');
-  return `floor-friend-${padded}` as FloorId;
+
+  assertValidOpaqueFriendToken(opaqueToken);
+  return `floor-friend-${opaqueToken}` as FloorId;
+}
+
+export function createFriendId(opaqueToken?: string): FriendId {
+  if (opaqueToken === undefined) {
+    const generated = globalThis.crypto.randomUUID().toLowerCase().replaceAll('-', '');
+    return `friend-${generated}` as FriendId;
+  }
+
+  assertValidOpaqueFriendToken(opaqueToken);
+  return `friend-${opaqueToken}` as FriendId;
 }
 
 export function isValidFloorId(value: string): value is FloorId {
-  return FLOOR_ID_PATTERN.test(value);
+  return value === GROUND_FLOOR_ID || FRIEND_FLOOR_ID_PATTERN.test(value);
+}
+
+export function getFloorKindFromId(floorId: FloorId): FloorKind {
+  return floorId === GROUND_FLOOR_ID ? 'group-ground' : 'friend';
 }
 
 export function getFixedSlotCountForFloor(kind: FloorKind): number {
@@ -161,14 +224,29 @@ export function getFixedSlotCountForFloor(kind: FloorKind): number {
     : V1_STRUCTURE.friendFloorSlotCount;
 }
 
+export function reorderFloorDisplay(
+  floor: FloorIdentityRecord,
+  nextDisplayOrder: number
+): FloorIdentityRecord {
+  if (!Number.isInteger(nextDisplayOrder) || nextDisplayOrder < 0) {
+    throw new RangeError('Display order must be a non-negative integer.');
+  }
+
+  // Only displayOrder changes; floorId, kind, and friendId stay strictly immutable.
+  return {
+    ...floor,
+    displayOrder: nextDisplayOrder,
+  };
+}
+
 export function buildFloorSlotIds(floorId: FloorId, kind: FloorKind): readonly SlotId[] {
   if (!isValidFloorId(floorId)) {
     throw new Error(`Invalid floor ID: ${floorId}`);
   }
-  if (kind === 'group-ground' && floorId !== 'floor-ground') {
+  if (kind === 'group-ground' && floorId !== GROUND_FLOOR_ID) {
     throw new Error('Ground floor kind must use floor-ground as its FloorId.');
   }
-  if (kind === 'friend' && floorId === 'floor-ground') {
+  if (kind === 'friend' && floorId === GROUND_FLOOR_ID) {
     throw new Error('Friend floor kind cannot use floor-ground as its FloorId.');
   }
 
@@ -179,6 +257,27 @@ export function buildFloorSlotIds(floorId: FloorId, kind: FloorKind): readonly S
   });
 }
 
-export function isValidSlotId(value: string): value is SlotId {
-  return SLOT_ID_PATTERN.test(value);
+/**
+ * Validates both the SlotId syntax, its embedded FloorId, and the locked V1
+ * numeric capacity range (001–100 for Ground Floor, 001–020 for Friend Floors).
+ */
+export function isValidSlotId(value: string, expectedKind?: FloorKind): value is SlotId {
+  const match = SLOT_ID_PARSE_PATTERN.exec(value);
+  if (!match) {
+    return false;
+  }
+
+  const [, rawFloorId, rawSlotNumber] = match;
+  if (!isValidFloorId(rawFloorId)) {
+    return false;
+  }
+
+  const actualKind = getFloorKindFromId(rawFloorId);
+  if (expectedKind !== undefined && actualKind !== expectedKind) {
+    return false;
+  }
+
+  const slotNumber = Number(rawSlotNumber);
+  const maxSlotCount = getFixedSlotCountForFloor(actualKind);
+  return Number.isInteger(slotNumber) && slotNumber >= 1 && slotNumber <= maxSlotCount;
 }

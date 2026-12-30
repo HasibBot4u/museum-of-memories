@@ -8,9 +8,10 @@ import { UpcomingModesSection } from './components/UpcomingModesSection';
  * Root shell for Phase 1 of The Museum of Memories.
  *
  * Future phase extension points:
- * - Phase 2: Mount the 3D Museum Engine viewport (Three.js / React Three Fiber)
- * - Phase 3: Wire Story Mode timeline, Free Mode joystick/camera, and state handoff
- * - Phase 4–5: Connect Cloudflare Workers API, Supabase auth/metadata, and Admin Panel
+ * - Phase 2: 3D Museum World, palace architecture, floors, fixed spatial slots & vertical slice
+ * - Phase 3: Character, camera, collision, Story/Free Mode, transitions, media viewer & reset
+ * - Phase 4: Admin Panel, Supabase, permissions, Google Drive Museum Library & sync
+ * - Phase 5: Mobile optimization, performance, PWA, security, backups & launch testing
  */
 export default function App() {
   return (
