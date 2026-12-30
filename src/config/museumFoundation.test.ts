@@ -9,15 +9,20 @@ import {
   DISTINCT_IDENTIFIERS,
   type DriveAccountId,
   type DriveFileId,
+  type FloorId,
   type FloorIdentityRecord,
+  type FriendFloorId,
   type FriendFloorIdentityRecord,
   getFixedSlotCountForFloor,
   getFloorKindFromId,
   GROUND_FLOOR_ID,
+  type GroundFloorId,
   type GroundFloorIdentityRecord,
   isValidFloorId,
   isValidFloorIdentityRecord,
+  isValidFriendFloorId,
   isValidFriendId,
+  isValidGroundFloorId,
   isValidSlotId,
   type MediaId,
   reorderFloorDisplay,
@@ -34,8 +39,10 @@ test('V1 fixed capacities match confirmed requirements', () => {
 });
 
 test('Ground Floor generates exactly 100 unique, stable SlotIds with valid boundaries', () => {
-  const groundId = createGroundFloorId();
+  const groundId: GroundFloorId = createGroundFloorId();
   assert.equal(groundId, 'floor-ground');
+  assert.equal(isValidGroundFloorId(groundId), true);
+  assert.equal(isValidFriendFloorId(groundId), false);
   assert.equal(isValidFloorId(groundId), true);
 
   const slots = buildFloorSlotIds(groundId, 'group-ground');
@@ -45,7 +52,6 @@ test('Ground Floor generates exactly 100 unique, stable SlotIds with valid bound
   assert.equal(slots[99], 'floor-ground::slot-100');
   assert.equal(slots.every((slot) => isValidSlotId(slot, 'group-ground')), true);
 
-  // Boundary checks: 001 and 100 valid; 000, 101, and 999 invalid
   assert.equal(isValidSlotId('floor-ground::slot-001'), true);
   assert.equal(isValidSlotId('floor-ground::slot-100'), true);
   assert.equal(isValidSlotId('floor-ground::slot-000'), false);
@@ -54,8 +60,10 @@ test('Ground Floor generates exactly 100 unique, stable SlotIds with valid bound
 });
 
 test('Friend Floor generates exactly 20 unique, stable SlotIds with valid boundaries', () => {
-  const friendFloorId = createFriendFloorId('a1b2c3d4');
+  const friendFloorId: FriendFloorId = createFriendFloorId('a1b2c3d4');
   assert.equal(friendFloorId, 'floor-friend-a1b2c3d4');
+  assert.equal(isValidFriendFloorId(friendFloorId), true);
+  assert.equal(isValidGroundFloorId(friendFloorId), false);
   assert.equal(isValidFloorId(friendFloorId), true);
 
   const slots = buildFloorSlotIds(friendFloorId, 'friend');
@@ -65,7 +73,6 @@ test('Friend Floor generates exactly 20 unique, stable SlotIds with valid bounda
   assert.equal(slots[19], 'floor-friend-a1b2c3d4::slot-020');
   assert.equal(slots.every((slot) => isValidSlotId(slot, 'friend')), true);
 
-  // Boundary checks: 001 and 020 valid; 000, 021, and 999 invalid
   assert.equal(isValidSlotId(`${friendFloorId}::slot-001`), true);
   assert.equal(isValidSlotId(`${friendFloorId}::slot-020`), true);
   assert.equal(isValidSlotId(`${friendFloorId}::slot-000`), false);
@@ -74,13 +81,12 @@ test('Friend Floor generates exactly 20 unique, stable SlotIds with valid bounda
 });
 
 test('generates unique opaque Friend Floor IDs independent of display order', () => {
-  const first = createFriendFloorId();
-  const second = createFriendFloorId();
+  const first: FriendFloorId = createFriendFloorId();
+  const second: FriendFloorId = createFriendFloorId();
   assert.notEqual(first, second);
   assert.equal(isValidFloorId(first), true);
   assert.equal(isValidFloorId(second), true);
 
-  // Ordinal / display-index strings must be rejected as FloorId tokens
   assert.throws(() => createFriendFloorId('01'), RangeError);
   assert.throws(() => createFriendFloorId('2'), RangeError);
   assert.throws(() => createFriendFloorId('12345678'), RangeError);
@@ -91,7 +97,74 @@ test('generates unique opaque Friend Floor IDs independent of display order', ()
   assert.equal(isValidFloorId('floor-friend-12345678'), false);
 });
 
-test('validates Ground and Friend Floor discriminated records and preserves identities on reorder', () => {
+test('enforces compile-time separation between GroundFloorId, FriendFloorId, and FloorId', () => {
+  const groundId: GroundFloorId = createGroundFloorId();
+  const friendFloorId: FriendFloorId = createFriendFloorId('a1b2c3d4');
+  const friendId = createFriendId('f9e8d7c6');
+
+  // Both specialized IDs remain assignable to the FloorId union.
+  const unionFromGround: FloorId = groundId;
+  const unionFromFriend: FloorId = friendFloorId;
+  assert.equal(unionFromGround, GROUND_FLOOR_ID);
+  assert.equal(unionFromFriend, friendFloorId);
+
+  const invalidGroundOnFriendRecord: FriendFloorIdentityRecord = {
+    // @ts-expect-error GroundFloorId cannot be assigned to FriendFloorIdentityRecord.floorId
+    floorId: groundId,
+    kind: 'friend',
+    displayOrder: 1,
+    friendId,
+  };
+
+  const invalidFriendOnGroundRecord: GroundFloorIdentityRecord = {
+    // @ts-expect-error FriendFloorId cannot be assigned to GroundFloorIdentityRecord.floorId
+    floorId: friendFloorId,
+    kind: 'group-ground',
+    displayOrder: 0,
+  };
+
+  // @ts-expect-error FriendFloorIdentityRecord requires FriendId
+  const invalidFriendMissingFriendId: FriendFloorIdentityRecord = {
+    floorId: friendFloorId,
+    kind: 'friend',
+    displayOrder: 1,
+  };
+
+  const invalidGroundWithFriendId: GroundFloorIdentityRecord = {
+    floorId: groundId,
+    kind: 'group-ground',
+    displayOrder: 0,
+    // @ts-expect-error GroundFloorIdentityRecord forbids friendId
+    friendId,
+  };
+
+  const invalidGroundNonZeroOrder: GroundFloorIdentityRecord = {
+    floorId: groundId,
+    kind: 'group-ground',
+    // @ts-expect-error GroundFloorIdentityRecord displayOrder must be literal 0
+    displayOrder: 1,
+  };
+
+  // Broad FloorId cannot be assigned directly to either specialized record.
+  const checkBroadRejection = (broadFloorId: FloorId): FriendFloorIdentityRecord => ({
+    // @ts-expect-error Unnarrowed FloorId cannot be assigned to FriendFloorId
+    floorId: broadFloorId,
+    kind: 'friend',
+    displayOrder: 1,
+    friendId,
+  });
+  const invalidBroadOnFriendRecord = checkBroadRejection(unionFromFriend);
+
+  // Runtime guards still catch every bypassed compile-time error.
+  assert.equal(isValidFloorIdentityRecord(invalidGroundOnFriendRecord), false);
+  assert.equal(isValidFloorIdentityRecord(invalidFriendOnGroundRecord), false);
+  assert.equal(isValidFloorIdentityRecord(invalidFriendMissingFriendId), false);
+  assert.equal(isValidFloorIdentityRecord(invalidGroundWithFriendId), false);
+  assert.equal(isValidFloorIdentityRecord(invalidGroundNonZeroOrder), false);
+  assert.equal(isValidFloorIdentityRecord(invalidBroadOnFriendRecord), true);
+});
+
+test('keeps Ground Floor permanently at displayOrder 0 and rejects moving it', () => {
   const groundRecord: GroundFloorIdentityRecord = {
     floorId: GROUND_FLOOR_ID,
     kind: 'group-ground',
@@ -100,13 +173,22 @@ test('validates Ground and Friend Floor discriminated records and preserves iden
   assert.equal(isValidFloorIdentityRecord(groundRecord), true);
   assert.doesNotThrow(() => assertValidFloorIdentityRecord(groundRecord));
 
-  const movedGround: GroundFloorIdentityRecord = reorderFloorDisplay(groundRecord, 1);
-  assert.equal(movedGround.kind, 'group-ground');
-  assert.equal(movedGround.floorId, GROUND_FLOOR_ID);
-  assert.equal(movedGround.displayOrder, 1);
-  assert.equal(groundRecord.displayOrder, 0);
-  assert.equal('friendId' in movedGround, false);
+  // Moving Ground Floor away from displayOrder 0 must be rejected.
+  assert.throws(() => reorderFloorDisplay(groundRecord, 1), RangeError);
+  assert.throws(() => reorderFloorDisplay(groundRecord, -1), RangeError);
+  assert.throws(() => reorderFloorDisplay(groundRecord, 0.5), RangeError);
+  assert.throws(() => reorderFloorDisplay(groundRecord, -0), RangeError);
 
+  // Keeping Ground Floor at 0 returns a non-mutated copy preserving invariants.
+  const unchangedGround = reorderFloorDisplay(groundRecord, 0);
+  assert.notEqual(unchangedGround, groundRecord);
+  assert.equal(unchangedGround.kind, 'group-ground');
+  assert.equal(unchangedGround.floorId, GROUND_FLOOR_ID);
+  assert.equal(unchangedGround.displayOrder, 0);
+  assert.equal('friendId' in unchangedGround, false);
+});
+
+test('reorders Friend Floors cleanly while preserving FloorId, FriendId, SlotIds, and rejecting invalid orders', () => {
   const friendId = createFriendId('f9e8d7c6');
   const floorId = createFriendFloorId('a1b2c3d4');
   assert.equal(isValidFriendId(friendId), true);
@@ -124,6 +206,7 @@ test('validates Ground and Friend Floor discriminated records and preserves iden
   const movedFloor: FriendFloorIdentityRecord = reorderFloorDisplay(originalFloor, 3);
   const movedSlots = buildFloorSlotIds(movedFloor.floorId, movedFloor.kind);
 
+  assert.notEqual(movedFloor, originalFloor);
   assert.equal(movedFloor.displayOrder, 3);
   assert.equal(originalFloor.displayOrder, 2);
   assert.equal(movedFloor.kind, 'friend');
@@ -131,8 +214,56 @@ test('validates Ground and Friend Floor discriminated records and preserves iden
   assert.equal(movedFloor.friendId, originalFloor.friendId);
   assert.deepEqual(movedSlots, originalSlots);
 
-  // FriendId and FloorId remain distinct identities
-  assert.notEqual(String(friendId), String(floorId));
+  // Friend Floor displayOrder must be a positive integer (>= 1).
+  assert.throws(() => reorderFloorDisplay(originalFloor, 0), RangeError);
+  assert.throws(() => reorderFloorDisplay(originalFloor, -1), RangeError);
+  assert.throws(() => reorderFloorDisplay(originalFloor, 1.5), RangeError);
+  assert.throws(() => reorderFloorDisplay(originalFloor, Number.NaN), RangeError);
+  assert.throws(() => reorderFloorDisplay(originalFloor, Number.POSITIVE_INFINITY), RangeError);
+});
+
+test('reorderFloorDisplay preserves additional properties on extended records without mutation', () => {
+  interface ExtendedFriendFloor extends FriendFloorIdentityRecord {
+    readonly wingLabel: string;
+    readonly isPublished: boolean;
+  }
+
+  interface ExtendedGroundFloor extends GroundFloorIdentityRecord {
+    readonly wingLabel: string;
+  }
+
+  const extendedFriend: ExtendedFriendFloor = {
+    floorId: createFriendFloorId('c3d4e5f6'),
+    kind: 'friend',
+    displayOrder: 1,
+    friendId: createFriendId('d4e5f6a7'),
+    wingLabel: 'East Wing',
+    isPublished: true,
+  };
+
+  const movedFriend: ExtendedFriendFloor = reorderFloorDisplay(extendedFriend, 4);
+  assert.notEqual(movedFriend, extendedFriend);
+  assert.equal(movedFriend.displayOrder, 4);
+  assert.equal(extendedFriend.displayOrder, 1);
+  assert.equal(movedFriend.floorId, extendedFriend.floorId);
+  assert.equal(movedFriend.friendId, extendedFriend.friendId);
+  assert.equal(movedFriend.kind, 'friend');
+  assert.equal(movedFriend.wingLabel, 'East Wing');
+  assert.equal(movedFriend.isPublished, true);
+
+  const extendedGround: ExtendedGroundFloor = {
+    floorId: GROUND_FLOOR_ID,
+    kind: 'group-ground',
+    displayOrder: 0,
+    wingLabel: 'Main Hall',
+  };
+
+  const preservedGround: ExtendedGroundFloor = reorderFloorDisplay(extendedGround, 0);
+  assert.notEqual(preservedGround, extendedGround);
+  assert.equal(preservedGround.displayOrder, 0);
+  assert.equal(preservedGround.floorId, GROUND_FLOOR_ID);
+  assert.equal(preservedGround.kind, 'group-ground');
+  assert.equal(preservedGround.wingLabel, 'Main Hall');
 });
 
 test('rejects invalid FloorIdentityRecord combinations even when bypassing TypeScript casts', () => {
@@ -163,6 +294,19 @@ test('rejects invalid FloorIdentityRecord combinations even when bypassing TypeS
     floorId: validFriendFloorId,
     kind: 'group-ground',
     displayOrder: 0,
+  } as unknown as FloorIdentityRecord;
+
+  const groundWithNonZeroOrder = {
+    floorId: GROUND_FLOOR_ID,
+    kind: 'group-ground',
+    displayOrder: 1,
+  } as unknown as FloorIdentityRecord;
+
+  const friendWithZeroOrder = {
+    floorId: validFriendFloorId,
+    kind: 'friend',
+    displayOrder: 0,
+    friendId: validFriendId,
   } as unknown as FloorIdentityRecord;
 
   const friendUsingGroundFloorId = {
@@ -204,6 +348,8 @@ test('rejects invalid FloorIdentityRecord combinations even when bypassing TypeS
   assert.throws(() => assertValidFloorIdentityRecord(groundWithFriendId), /must not contain a friendId/);
   assert.throws(() => assertValidFloorIdentityRecord(groundWithUndefinedFriendId), /must not contain a friendId/);
   assert.throws(() => assertValidFloorIdentityRecord(groundWithWrongFloorId), /must use floor-ground/);
+  assert.throws(() => assertValidFloorIdentityRecord(groundWithNonZeroOrder), /must always be 0/);
+  assert.throws(() => assertValidFloorIdentityRecord(friendWithZeroOrder), /positive integer/);
   assert.throws(() => assertValidFloorIdentityRecord(friendUsingGroundFloorId), /cannot use floor-ground/);
   assert.throws(() => assertValidFloorIdentityRecord(friendWithInvalidFriendId), /valid distinct FriendId/);
   assert.throws(() => assertValidFloorIdentityRecord(malformedKindRecord), /Invalid floor kind/);
@@ -215,30 +361,16 @@ test('rejects invalid FloorIdentityRecord combinations even when bypassing TypeS
   assert.equal(isValidFloorIdentityRecord(friendMissingId), false);
   assert.equal(isValidFloorIdentityRecord(groundWithFriendId), false);
   assert.equal(isValidFloorIdentityRecord(groundWithWrongFloorId), false);
+  assert.equal(isValidFloorIdentityRecord(groundWithNonZeroOrder), false);
+  assert.equal(isValidFloorIdentityRecord(friendWithZeroOrder), false);
   assert.equal(isValidFloorIdentityRecord(friendUsingGroundFloorId), false);
   assert.equal(isValidFloorIdentityRecord(malformedKindRecord), false);
 
-  // Reordering rejects invalid records and invalid display orders
   assert.throws(() => reorderFloorDisplay(friendMissingId, 2), /valid distinct FriendId/);
-  assert.throws(() => reorderFloorDisplay(groundWithFriendId, 2), /must not contain a friendId/);
+  assert.throws(() => reorderFloorDisplay(groundWithFriendId, 0), /must not contain a friendId/);
+  assert.throws(() => reorderFloorDisplay(groundWithNonZeroOrder, 0), /must always be 0/);
   assert.throws(
-    () =>
-      reorderFloorDisplay(
-        { floorId: validFriendFloorId, kind: 'friend', displayOrder: 2, friendId: validFriendId },
-        -1
-      ),
-    RangeError
-  );
-  assert.throws(
-    () =>
-      reorderFloorDisplay(
-        { floorId: validFriendFloorId, kind: 'friend', displayOrder: 2, friendId: validFriendId },
-        1.5
-      ),
-    RangeError
-  );
-  assert.throws(
-    () => getFloorKindFromId('floor-invalid' as FloorIdentityRecord['floorId']),
+    () => getFloorKindFromId('floor-invalid' as FloorId),
     RangeError
   );
 });
@@ -282,7 +414,6 @@ test('keeps all six distinct identifier roles separate and marks modes upcoming'
   ]);
   assert.equal(new Set(typeNames).size, 6);
 
-  // Compile-time distinct branded ID sanity checks
   const mediaId = 'media-01' as MediaId;
   const driveFileId = 'drive-file-01' as DriveFileId;
   const driveAccountId = 'drive-account-01' as DriveAccountId;

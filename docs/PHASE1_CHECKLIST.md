@@ -24,23 +24,27 @@ Checks are separated into **Automated** (commands executed directly in the works
 
 ## Domain Model (V1 Rules)
 - [x] Ground Floor fixed at exactly 100 slots (`slot-001`–`slot-100`); Friend Floors fixed at exactly 20 slots (`slot-001`–`slot-020`)
-- [x] All 6 distinct branded IDs defined (`FloorId`, `FriendId`, `SlotId`, `MediaId`, `DriveFileId`, `DriveAccountId`)
-- [x] Friend Floor `FloorId` is opaque and independent of `displayOrder`
+- [x] All 6 distinct identity concepts kept separate (`FloorId`, `FriendId`, `SlotId`, `MediaId`, `DriveFileId`, `DriveAccountId`)
+- [x] `GroundFloorId` and `FriendFloorId` are mutually unassignable branded types forming the `FloorId` union
+- [x] `FloorIdentityRecord` is a strict discriminated union (`GroundFloorIdentityRecord | FriendFloorIdentityRecord`) with runtime validation
+- [x] Ground Floor `displayOrder` is permanently `0` and cannot be moved; Friend Floor `displayOrder` must be a positive integer (`>= 1`)
+- [x] `reorderFloorDisplay<T>` preserves permanent IDs, `kind`, and valid extension properties without mutating the original object
+- [x] Friend Floor `FriendFloorId` is opaque and independent of `displayOrder`
 - [x] `isValidSlotId` enforces both syntax and numeric capacity bounds (`001–100` Ground, `001–020` Friend)
 - [x] `V1_DECISIONS.md` records both **Story → Free** and **Free → Story** transitions and blank-floor traversal
 
-## Automated Verification (Executed in Workspace)
-- [x] `bun pm untrusted` run after dependency cleanup (zero blocked lifecycle scripts)
+## Workspace Automated Verification
+- [x] `bun pm untrusted` run after dependency cleanup (0 blocked lifecycle scripts)
 - [x] `bun install` succeeded and updated root `bun.lock`
-- [x] `bun run typecheck` (`tsc --noEmit`) passed
-- [x] `bun run test` (`tsx --test src/config/museumFoundation.test.ts` — 7/7 passed)
-- [x] `bun run build` (`typecheck && test && vite build`) succeeded
+- [x] `bun run typecheck` (`tsc --noEmit`) passed — including `@ts-expect-error` compile-time assertions for `GroundFloorId`, `FriendFloorId`, `FloorId`, `friendId`, and Ground `displayOrder: 0`
+- [x] `bun run test` (`tsx --test src/config/museumFoundation.test.ts`) passed (**11/11** tests passed, 0 failed)
+- [x] `bun run build` (`typecheck && test && vite build`) succeeded (`dist/` built cleanly in `312ms`)
 - [x] `bunx wrangler --version` verified (`4.177.0`)
 - [x] `dist/wrangler.json`, `dist/.assetsignore`, `dist/index.html`, and CSS/JS assets verified (zero Gemini/Express references)
-- [x] Browser check executed after repair edits (desktop `1440×900` and mobile `390×844`, 0 console errors/warnings, 0 overflow)
+- [x] Earlier browser check verified desktop (`1440×900`) and mobile (`390×844`) layout (0 console errors/warnings, 0 overflow); not re-run for this non-visual domain-model patch
 
-## Manual / External Verification (To Be Confirmed by Owner)
-- [ ] Create/checkout `phase1-repair` branch in local Git clone of `HasibBot4u/museum-of-memories` and push changes
-- [ ] Confirm Cloudflare Workers build command (`bun run build`) and deploy command (`bunx wrangler deploy`) succeed from GitHub
-- [ ] Confirm live deployment at `https://museum-of-memories.mdhosainp414.workers.dev`
+## Cloudflare Deployment & Manual Verification (Pending Owner Confirmation)
+- [ ] Commit and push the latest Phase 1 patch to GitHub (`HasibBot4u/museum-of-memories`)
+- [ ] Confirm the latest Cloudflare Workers Build Log corresponds to the latest GitHub commit and completes `bun run build` + `bunx wrangler deploy` successfully
+- [ ] Confirm live deployment at `https://museum-of-memories.mdhosainp414.workers.dev` after the matching commit build succeeds
 - [ ] Manually inspect on a physical Android mobile browser

@@ -16,8 +16,14 @@ type Brand<TValue, TBrand extends string> = TValue & {
   readonly __brand: TBrand;
 };
 
-/** Stable opaque identifier for the Ground Floor or an individual Friend Floor. Never derived from display order. */
-export type FloorId = Brand<string, 'FloorId'>;
+/** Stable opaque identifier specifically for the permanent Ground Floor. */
+export type GroundFloorId = Brand<'floor-ground', 'GroundFloorId'>;
+
+/** Stable opaque identifier specifically for an individual Friend Floor. Never derived from display order. */
+export type FriendFloorId = Brand<string, 'FriendFloorId'>;
+
+/** Stable opaque identifier for either the Ground Floor or an individual Friend Floor. */
+export type FloorId = GroundFloorId | FriendFloorId;
 
 /** Stable identifier for an individual friend record in Supabase. Distinct from FloorId. */
 export type FriendId = Brand<string, 'FriendId'>;
@@ -35,8 +41,6 @@ export type DriveFileId = Brand<string, 'DriveFileId'>;
 export type DriveAccountId = Brand<string, 'DriveAccountId'>;
 
 export type FloorKind = 'group-ground' | 'friend';
-
-export type GroundFloorId = Brand<'floor-ground', 'FloorId'>;
 
 export const GROUND_FLOOR_ID: GroundFloorId = 'floor-ground' as GroundFloorId;
 
@@ -57,15 +61,15 @@ export const V1_STRUCTURE = {
 export interface GroundFloorIdentityRecord {
   readonly floorId: GroundFloorId;
   readonly kind: 'group-ground';
-  /** Mutable presentation order only. Changing displayOrder must never mutate floorId. */
-  readonly displayOrder: number;
+  /** Ground Floor display order is permanently 0. */
+  readonly displayOrder: 0;
   readonly friendId?: never;
 }
 
 export interface FriendFloorIdentityRecord {
-  readonly floorId: FloorId;
+  readonly floorId: FriendFloorId;
   readonly kind: 'friend';
-  /** Mutable presentation order only. Changing displayOrder must never mutate floorId or friendId. */
+  /** Mutable presentation order (positive integer >= 1). Changing displayOrder must never mutate floorId or friendId. */
   readonly displayOrder: number;
   /** Distinct friend record reference required for Friend Floors; never equal to floorId. */
   readonly friendId: FriendId;
@@ -196,7 +200,7 @@ function assertValidOpaqueFriendToken(token: string): void {
   }
 }
 
-export function createGroundFloorId(): FloorId {
+export function createGroundFloorId(): GroundFloorId {
   return GROUND_FLOOR_ID;
 }
 
@@ -205,14 +209,14 @@ export function createGroundFloorId(): FloorId {
  * Pass no argument to generate a new random UUID-backed ID, or pass an
  * already-persisted opaque token (never a floor number or display index).
  */
-export function createFriendFloorId(opaqueToken?: string): FloorId {
+export function createFriendFloorId(opaqueToken?: string): FriendFloorId {
   if (opaqueToken === undefined) {
     const generated = globalThis.crypto.randomUUID().toLowerCase().replaceAll('-', '');
-    return `floor-friend-${generated}` as FloorId;
+    return `floor-friend-${generated}` as FriendFloorId;
   }
 
   assertValidOpaqueFriendToken(opaqueToken);
-  return `floor-friend-${opaqueToken}` as FloorId;
+  return `floor-friend-${opaqueToken}` as FriendFloorId;
 }
 
 export function createFriendId(opaqueToken?: string): FriendId {
@@ -229,15 +233,23 @@ export function isValidFriendId(value: string): value is FriendId {
   return FRIEND_ID_PATTERN.test(value);
 }
 
+export function isValidGroundFloorId(value: string): value is GroundFloorId {
+  return value === GROUND_FLOOR_ID;
+}
+
+export function isValidFriendFloorId(value: string): value is FriendFloorId {
+  return FRIEND_FLOOR_ID_PATTERN.test(value);
+}
+
 export function isValidFloorId(value: string): value is FloorId {
-  return value === GROUND_FLOOR_ID || FRIEND_FLOOR_ID_PATTERN.test(value);
+  return isValidGroundFloorId(value) || isValidFriendFloorId(value);
 }
 
 export function getFloorKindFromId(floorId: FloorId): FloorKind {
   if (!isValidFloorId(floorId)) {
     throw new RangeError(`Invalid floor ID: ${String(floorId)}`);
   }
-  return floorId === GROUND_FLOOR_ID ? 'group-ground' : 'friend';
+  return isValidGroundFloorId(floorId) ? 'group-ground' : 'friend';
 }
 
 export function getFixedSlotCountForFloor(kind: FloorKind): number {
@@ -246,9 +258,15 @@ export function getFixedSlotCountForFloor(kind: FloorKind): number {
     : V1_STRUCTURE.friendFloorSlotCount;
 }
 
-function assertValidDisplayOrder(displayOrder: unknown): asserts displayOrder is number {
-  if (typeof displayOrder !== 'number' || !Number.isInteger(displayOrder) || displayOrder < 0) {
-    throw new RangeError('Display order must be a non-negative integer.');
+function assertValidGroundDisplayOrder(displayOrder: unknown): asserts displayOrder is 0 {
+  if (typeof displayOrder !== 'number' || !Object.is(displayOrder, 0)) {
+    throw new RangeError('Ground floor displayOrder must always be 0.');
+  }
+}
+
+function assertValidFriendDisplayOrder(displayOrder: unknown): asserts displayOrder is number {
+  if (typeof displayOrder !== 'number' || !Number.isInteger(displayOrder) || displayOrder < 1) {
+    throw new RangeError('Friend floor displayOrder must be a positive integer.');
   }
 }
 
@@ -267,24 +285,23 @@ export function assertValidFloorIdentityRecord(
   const candidate = record as Record<string, unknown>;
   const { kind, floorId, displayOrder } = candidate;
 
-  assertValidDisplayOrder(displayOrder);
-
   if (typeof floorId !== 'string' || !isValidFloorId(floorId)) {
     throw new RangeError(`Invalid floor ID: ${String(floorId)}`);
   }
 
   if (kind === 'group-ground') {
-    if (floorId !== GROUND_FLOOR_ID) {
+    if (!isValidGroundFloorId(floorId)) {
       throw new RangeError('Ground floor kind must use floor-ground as its FloorId.');
     }
     if (Object.prototype.hasOwnProperty.call(candidate, 'friendId')) {
       throw new TypeError('Ground floor record must not contain a friendId property.');
     }
+    assertValidGroundDisplayOrder(displayOrder);
     return;
   }
 
   if (kind === 'friend') {
-    if (floorId === GROUND_FLOOR_ID) {
+    if (!isValidFriendFloorId(floorId)) {
       throw new RangeError('Friend floor kind cannot use floor-ground as its FloorId.');
     }
     const { friendId } = candidate;
@@ -294,6 +311,7 @@ export function assertValidFloorIdentityRecord(
     if (String(friendId) === String(floorId)) {
       throw new RangeError('FriendId and FloorId must remain distinct identifiers.');
     }
+    assertValidFriendDisplayOrder(displayOrder);
     return;
   }
 
@@ -314,22 +332,31 @@ export function reorderFloorDisplay<T extends FloorIdentityRecord>(
   nextDisplayOrder: number
 ): T {
   assertValidFloorIdentityRecord(floor);
-  assertValidDisplayOrder(nextDisplayOrder);
 
-  // Only displayOrder changes; floorId, kind, and friendId stay strictly immutable.
   if (floor.kind === 'group-ground') {
+    if (!Object.is(nextDisplayOrder, 0)) {
+      throw new RangeError(
+        'Ground floor displayOrder is permanently fixed at 0 and cannot be moved.'
+      );
+    }
+    // Preserve all valid extension properties without mutating the original record.
     return {
+      ...floor,
       floorId: floor.floorId,
       kind: 'group-ground',
-      displayOrder: nextDisplayOrder,
+      displayOrder: 0,
     } as T;
   }
 
+  assertValidFriendDisplayOrder(nextDisplayOrder);
+
+  // Only displayOrder changes; floorId, kind, friendId, and extension properties are preserved.
   return {
+    ...floor,
     floorId: floor.floorId,
     kind: 'friend',
-    displayOrder: nextDisplayOrder,
     friendId: floor.friendId,
+    displayOrder: nextDisplayOrder,
   } as T;
 }
 
