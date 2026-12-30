@@ -447,18 +447,12 @@ export function createMuseumMaterials(maxAnisotropy = 4): MuseumMaterialSet {
     color: '#46342B',
     roughness: 0.36,
     metalness: 0.04,
-    polygonOffset: true,
-    polygonOffsetFactor: -1,
-    polygonOffsetUnits: -1,
   });
 
   const burgundyRunner = new THREE.MeshStandardMaterial({
     color: MUSEUM_PALETTE.deepBurgundy,
     roughness: 0.94,
     metalness: 0.0,
-    polygonOffset: true,
-    polygonOffsetFactor: -2,
-    polygonOffsetUnits: -2,
   });
 
   const slateRoof = new THREE.MeshStandardMaterial({

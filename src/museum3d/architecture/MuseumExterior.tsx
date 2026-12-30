@@ -1,5 +1,6 @@
 import { useEffect, useMemo } from 'react';
 import * as THREE from 'three';
+import { PORTICO_COLUMN_XS } from '../camera/cameraCollision';
 import { ArchitecturalColumn } from '../components/ArchitecturalColumn';
 import { BalustradeRun } from '../components/DecorativeTrim';
 import {
@@ -20,43 +21,69 @@ function ExteriorWindowBay({
   height = 3.2,
   width = 1.65,
   materials,
+  unitBoxGeo,
 }: {
   position: [number, number, number];
   rotationY?: number;
   height?: number;
   width?: number;
   materials: MuseumMaterialSet;
+  unitBoxGeo: THREE.BoxGeometry;
 }) {
   return (
     <group position={position} rotation={[0, rotationY, 0]}>
       {/* Dark interior shadow backing */}
-      <mesh position={[0, 0, -0.06]} material={materials.windowBacking}>
-        <boxGeometry args={[width, height, 0.06]} />
-      </mesh>
+      <mesh
+        geometry={unitBoxGeo}
+        position={[0, 0, -0.06]}
+        scale={[width, height, 0.06]}
+        material={materials.windowBacking}
+      />
       {/* Reflective glazing pane */}
-      <mesh position={[0, 0, 0.02]} material={materials.windowGlass}>
-        <boxGeometry args={[width - 0.08, height - 0.08, 0.04]} />
-      </mesh>
+      <mesh
+        geometry={unitBoxGeo}
+        position={[0, 0, 0.02]}
+        scale={[width - 0.08, height - 0.08, 0.04]}
+        material={materials.windowGlass}
+      />
       {/* Stone surround frame */}
-      <mesh position={[-(width / 2 + 0.14), 0, 0.08]} material={materials.stoneTrim}>
-        <boxGeometry args={[0.28, height + 0.24, 0.24]} />
-      </mesh>
-      <mesh position={[width / 2 + 0.14, 0, 0.08]} material={materials.stoneTrim}>
-        <boxGeometry args={[0.28, height + 0.24, 0.24]} />
-      </mesh>
-      <mesh position={[0, height / 2 + 0.16, 0.14]} material={materials.stoneTrim}>
-        <boxGeometry args={[width + 0.72, 0.34, 0.38]} />
-      </mesh>
-      <mesh position={[0, -(height / 2 + 0.12), 0.12]} material={materials.stoneTrim}>
-        <boxGeometry args={[width + 0.56, 0.24, 0.34]} />
-      </mesh>
+      <mesh
+        geometry={unitBoxGeo}
+        position={[-(width / 2 + 0.14), 0, 0.08]}
+        scale={[0.28, height + 0.24, 0.24]}
+        material={materials.stoneTrim}
+      />
+      <mesh
+        geometry={unitBoxGeo}
+        position={[width / 2 + 0.14, 0, 0.08]}
+        scale={[0.28, height + 0.24, 0.24]}
+        material={materials.stoneTrim}
+      />
+      <mesh
+        geometry={unitBoxGeo}
+        position={[0, height / 2 + 0.16, 0.14]}
+        scale={[width + 0.72, 0.34, 0.38]}
+        material={materials.stoneTrim}
+      />
+      <mesh
+        geometry={unitBoxGeo}
+        position={[0, -(height / 2 + 0.12), 0.12]}
+        scale={[width + 0.56, 0.24, 0.34]}
+        material={materials.stoneTrim}
+      />
       {/* Subtle antique brass cross mullions */}
-      <mesh position={[0, 0, 0.05]} material={materials.antiqueGold}>
-        <boxGeometry args={[0.045, height - 0.08, 0.04]} />
-      </mesh>
-      <mesh position={[0, height * 0.14, 0.05]} material={materials.antiqueGold}>
-        <boxGeometry args={[width - 0.08, 0.045, 0.04]} />
-      </mesh>
+      <mesh
+        geometry={unitBoxGeo}
+        position={[0, 0, 0.05]}
+        scale={[0.045, height - 0.08, 0.04]}
+        material={materials.antiqueGold}
+      />
+      <mesh
+        geometry={unitBoxGeo}
+        position={[0, height * 0.14, 0.05]}
+        scale={[width - 0.08, 0.045, 0.04]}
+        material={materials.antiqueGold}
+      />
     </group>
   );
 }
@@ -64,18 +91,30 @@ function ExteriorWindowBay({
 function TopiaryPlanter({
   position,
   materials,
+  unitBoxGeo,
 }: {
   position: [number, number, number];
   materials: MuseumMaterialSet;
+  unitBoxGeo: THREE.BoxGeometry;
 }) {
   return (
     <group position={position}>
-      <mesh position={[0, 0.32, 0]} material={materials.stoneTrim} castShadow receiveShadow>
-        <boxGeometry args={[0.96, 0.64, 0.96]} />
-      </mesh>
-      <mesh position={[0, 0.69, 0]} material={materials.lightMarble} castShadow receiveShadow>
-        <boxGeometry args={[1.1, 0.1, 1.1]} />
-      </mesh>
+      <mesh
+        geometry={unitBoxGeo}
+        position={[0, 0.32, 0]}
+        scale={[0.96, 0.64, 0.96]}
+        material={materials.stoneTrim}
+        castShadow
+        receiveShadow
+      />
+      <mesh
+        geometry={unitBoxGeo}
+        position={[0, 0.69, 0]}
+        scale={[1.1, 0.1, 1.1]}
+        material={materials.lightMarble}
+        castShadow
+        receiveShadow
+      />
       <mesh position={[0, 0.88, 0]} material={materials.darkWalnut}>
         <cylinderGeometry args={[0.08, 0.1, 0.32, 8]} />
       </mesh>
@@ -90,10 +129,12 @@ function TopiaryPlanter({
 }
 
 /**
- * European neoclassical museum exterior envelope:
- * broad travertine forecourt & horizon lawn, 6-column grand portico,
- * pediment with carved tympanum, symmetrical facade wings with recessed
- * glazed windows, slate hipped roofs, balustrades, and flanking topiaries.
+ * European neoclassical museum exterior envelope details:
+ * 6-column grand portico, pediment with carved tympanum, recessed glazed windows,
+ * slate hipped roofs, cornices, balustrades, pilasters, and flanking topiaries.
+ *
+ * All structural ground planes, foundation podiums, finished marble floors,
+ * and solid exterior walls are rendered solely by MuseumFloorSystem.tsx.
  */
 export function MuseumExterior({ materials }: MuseumExteriorProps) {
   const {
@@ -104,13 +145,12 @@ export function MuseumExterior({ materials }: MuseumExteriorProps) {
     columnHeight,
     columnRadiusBottom,
     columnRadiusTop,
-    doorWidth,
-    doorHeight,
   } = EXTERIOR_DIMS;
 
   const floorY = ELEVATIONS.groundFloorY;
-  const grandTopY = ELEVATIONS.grandCeilingY;
   const porticoBaseZ = facadeFrontZ + porticoDepth / 2;
+
+  const unitBoxGeo = useMemo(() => new THREE.BoxGeometry(1, 1, 1), []);
 
   const pedimentGeo = useMemo(() => {
     const shape = new THREE.Shape();
@@ -145,103 +185,19 @@ export function MuseumExterior({ materials }: MuseumExteriorProps) {
 
   useEffect(() => {
     return () => {
+      unitBoxGeo.dispose();
       pedimentGeo.dispose();
       pedimentInlayGeo.dispose();
     };
-  }, [pedimentGeo, pedimentInlayGeo]);
-
-  // 6 evenly spaced portico columns clear of central main entrance door
-  const porticoColumnXs = [-6.25, -3.9, -1.55, 1.55, 3.9, 6.25];
-  // Use wide central intercolumniation to frame the open doors cleanly
-  const widePorticoXs = [-6.25, -4.15, -2.15, 2.15, 4.15, 6.25];
-  void porticoColumnXs;
+  }, [unitBoxGeo, pedimentGeo, pedimentInlayGeo]);
 
   return (
     <group name="museum-exterior">
-      {/* Grounded landscaped lawn stretching cleanly to horizon fog */}
-      <mesh
-        position={[0, -0.02, -8]}
-        rotation={[-Math.PI / 2, 0, 0]}
-        material={materials.courtyardLawn}
-        receiveShadow
-      >
-        <planeGeometry args={[220, 220]} />
-      </mesh>
-
-      {/* Travertine ceremonial forecourt plaza */}
-      <mesh
-        position={[0, 0.01, 20.5]}
-        rotation={[-Math.PI / 2, 0, 0]}
-        material={materials.forecourtTravertine}
-        receiveShadow
-      >
-        <planeGeometry args={[62, 26]} />
-      </mesh>
-
-      {/* Central stone approach walkway runner */}
-      <mesh
-        position={[0, 0.025, 24.5]}
-        rotation={[-Math.PI / 2, 0, 0]}
-        material={materials.lightMarble}
-        receiveShadow
-      >
-        <planeGeometry args={[10.8, 19]} />
-      </mesh>
-
       {/* Framing topiary planters flanking the forecourt axis */}
-      <TopiaryPlanter position={[-6.8, 0, 16.5]} materials={materials} />
-      <TopiaryPlanter position={[6.8, 0, 16.5]} materials={materials} />
-      <TopiaryPlanter position={[-6.8, 0, 22.8]} materials={materials} />
-      <TopiaryPlanter position={[6.8, 0, 22.8]} materials={materials} />
-
-      {/* Continuous dressed limestone podium / plinth raising whole palace to y=1.2 */}
-      <mesh
-        position={[0, floorY / 2, -15]}
-        material={materials.warmStone}
-        castShadow
-        receiveShadow
-      >
-        <boxGeometry args={[52.8, floorY, 46.8]} />
-      </mesh>
-
-      {/* Extended front portico terrace podium */}
-      <mesh
-        position={[0, floorY / 2, porticoBaseZ]}
-        material={materials.lightMarble}
-        castShadow
-        receiveShadow
-      >
-        <boxGeometry args={[porticoWidth + 0.8, floorY, porticoDepth + 0.4]} />
-      </mesh>
-
-      {/* Central double-height Grand Hall front facade wall (x: -12.35..12.35, z=8) */}
-      {/* Left pier of main door */}
-      <mesh
-        position={[-(12.35 + doorWidth / 2) / 2, (floorY + grandTopY) / 2, facadeFrontZ]}
-        material={materials.ivoryLimestone}
-        castShadow
-        receiveShadow
-      >
-        <boxGeometry args={[12.35 - doorWidth / 2, grandTopY - floorY, WALL_THICKNESS]} />
-      </mesh>
-      {/* Right pier of main door */}
-      <mesh
-        position={[(12.35 + doorWidth / 2) / 2, (floorY + grandTopY) / 2, facadeFrontZ]}
-        material={materials.ivoryLimestone}
-        castShadow
-        receiveShadow
-      >
-        <boxGeometry args={[12.35 - doorWidth / 2, grandTopY - floorY, WALL_THICKNESS]} />
-      </mesh>
-      {/* Header wall above main door opening */}
-      <mesh
-        position={[0, floorY + doorHeight + (grandTopY - (floorY + doorHeight)) / 2, facadeFrontZ]}
-        material={materials.ivoryLimestone}
-        castShadow
-        receiveShadow
-      >
-        <boxGeometry args={[doorWidth, grandTopY - (floorY + doorHeight), WALL_THICKNESS]} />
-      </mesh>
+      <TopiaryPlanter position={[-6.8, 0, 16.5]} materials={materials} unitBoxGeo={unitBoxGeo} />
+      <TopiaryPlanter position={[6.8, 0, 16.5]} materials={materials} unitBoxGeo={unitBoxGeo} />
+      <TopiaryPlanter position={[-6.8, 0, 22.8]} materials={materials} unitBoxGeo={unitBoxGeo} />
+      <TopiaryPlanter position={[6.8, 0, 22.8]} materials={materials} unitBoxGeo={unitBoxGeo} />
 
       {/* Upper clerestory decorative windows on central pavilion */}
       {[-8.8, 8.8].map((wx) => (
@@ -249,6 +205,7 @@ export function MuseumExterior({ materials }: MuseumExteriorProps) {
           key={wx}
           position={[wx, 4.4, facadeFrontZ + WALL_THICKNESS / 2]}
           materials={materials}
+          unitBoxGeo={unitBoxGeo}
         />
       ))}
       {[-8.8, -3.5, 3.5, 8.8].map((wx) => (
@@ -258,11 +215,12 @@ export function MuseumExterior({ materials }: MuseumExteriorProps) {
           height={2.4}
           width={1.45}
           materials={materials}
+          unitBoxGeo={unitBoxGeo}
         />
       ))}
 
-      {/* Grand 6-Column Classical Portico */}
-      {widePorticoXs.map((cx) => (
+      {/* Grand 6-Column Classical Portico (positions shared with cameraCollision.ts) */}
+      {PORTICO_COLUMN_XS.map((cx) => (
         <ArchitecturalColumn
           key={cx}
           position={[cx, floorY, porticoFrontZ - 0.65]}
@@ -322,38 +280,29 @@ export function MuseumExterior({ materials }: MuseumExteriorProps) {
         <cylinderGeometry args={[0.48, 0.48, 0.08, 24]} />
       </mesh>
 
-      {/* Symmetrical Wing Upper Facades (flanking Grand Hall pavilion) */}
+      {/* Symmetrical Wing Upper Facade Trim (wing south walls themselves are single continuous walls in WALL_SEGMENTS) */}
       {[-1, 1].map((side) => {
         const wingCenterX = side * 19.0;
         const wingW = 14.0;
-        const wingUpperH = 3.2; // subtle balanced attic story above 6.8m wing ceiling
+        const wingUpperH = 3.2; // balanced attic story up to y = 10.0m
         return (
           <group key={side}>
-            {/* Upper blind attic facade above wing gallery */}
-            <mesh
-              position={[wingCenterX, ELEVATIONS.galleryCeilingY + wingUpperH / 2, facadeFrontZ]}
-              material={materials.ivoryLimestone}
-              castShadow
-              receiveShadow
-            >
-              <boxGeometry args={[wingW, wingUpperH, WALL_THICKNESS]} />
-            </mesh>
             {/* Mid-belt stringcourse molding */}
             <mesh
-              position={[wingCenterX, ELEVATIONS.galleryCeilingY + 0.08, facadeFrontZ + 0.25]}
+              geometry={unitBoxGeo}
+              position={[wingCenterX, ELEVATIONS.galleryCeilingY + 0.08, facadeFrontZ + 0.42]}
+              scale={[wingW + 0.35, 0.34, 0.26]}
               material={materials.stoneTrim}
               castShadow
-            >
-              <boxGeometry args={[wingW + 0.5, 0.34, 0.46]} />
-            </mesh>
+            />
             {/* Wing cornice */}
             <mesh
+              geometry={unitBoxGeo}
               position={[wingCenterX, ELEVATIONS.galleryCeilingY + wingUpperH + 0.14, facadeFrontZ + 0.2]}
+              scale={[wingW + 0.8, 0.38, 0.72]}
               material={materials.lightMarble}
               castShadow
-            >
-              <boxGeometry args={[wingW + 0.8, 0.38, 0.72]} />
-            </mesh>
+            />
             {/* Wing facade recessed windows */}
             {[-4.2, 0, 4.2].map((dx) => (
               <ExteriorWindowBay
@@ -362,6 +311,7 @@ export function MuseumExterior({ materials }: MuseumExteriorProps) {
                 height={3.05}
                 width={1.55}
                 materials={materials}
+                unitBoxGeo={unitBoxGeo}
               />
             ))}
             {/* Wing parapet balustrade */}
@@ -374,24 +324,23 @@ export function MuseumExterior({ materials }: MuseumExteriorProps) {
             />
             {/* Wing flat slate deck behind parapet */}
             <mesh
-              position={[wingCenterX, ELEVATIONS.galleryCeilingY + wingUpperH + 0.05, 0]}
+              geometry={unitBoxGeo}
+              position={[wingCenterX, ELEVATIONS.galleryCeilingY + wingUpperH - 0.14, -0.35]}
+              scale={[wingW - 0.7, 0.28, 15.6]}
               material={materials.slateRoof}
               receiveShadow
-            >
-              <boxGeometry args={[wingW - 0.1, 0.28, 16.2]} />
-            </mesh>
+            />
 
             {/* Side facade pilasters along West/East outer walls */}
             {[-6, -2, 2, 6].map((pz) => (
               <mesh
                 key={pz}
-                position={[side * 26.42, 4.1, pz]}
+                geometry={unitBoxGeo}
+                position={[side * 26.47, 4.0, pz]}
+                scale={[0.24, 5.6, 0.65]}
                 material={materials.stoneTrim}
-                castShadow
                 receiveShadow
-              >
-                <boxGeometry args={[0.24, 5.8, 0.65]} />
-              </mesh>
+              />
             ))}
           </group>
         );

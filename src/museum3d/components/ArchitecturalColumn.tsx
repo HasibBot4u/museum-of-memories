@@ -78,7 +78,6 @@ export function ArchitecturalColumn({
       <mesh
         position={[0, capBaseY + neckH / 2, 0]}
         material={materials.antiqueGold}
-        castShadow={castShadow}
       >
         <cylinderGeometry args={[radiusTop * 1.08, radiusTop * 1.08, neckH, 20]} />
       </mesh>

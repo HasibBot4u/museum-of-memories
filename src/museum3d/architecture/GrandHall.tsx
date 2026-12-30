@@ -1,3 +1,6 @@
+import { useEffect, useMemo } from 'react';
+import * as THREE from 'three';
+import { INTERIOR_COLUMN_POSITIONS } from '../camera/cameraCollision';
 import { ArchitecturalColumn } from '../components/ArchitecturalColumn';
 import {
   BalustradeRun,
@@ -104,8 +107,9 @@ function StaticScaleMarker({
 }
 
 /**
- * Double-height classical Grand Hall (24 × 16m, 11m ceiling clearance).
- * Connects South (Main Entrance), North (First Gallery), West & East Wings.
+ * Double-height classical Grand Hall interior details (24 × 16m, 11m ceiling clearance).
+ * Structural floors, continuous burgundy carpet runner, and dividing walls are
+ * rendered solely by MuseumFloorSystem.tsx.
  */
 export function GrandHall({ materials }: GrandHallProps) {
   const {
@@ -124,77 +128,43 @@ export function GrandHall({ materials }: GrandHallProps) {
     mezzanineDepth,
   } = GRAND_HALL_DIMS;
 
-  const wallH = ceilingY - floorY;
-  const wallMidY = floorY + wallH / 2;
   const upperY = ELEVATIONS.upperFloorY;
+
+  // Physical 4mm dark marble medallion ring seated strictly on finished floor y = 1.200m
+  const medallionGeo = useMemo(() => {
+    const outer = new THREE.Shape();
+    outer.absarc(0, 0, 4.9, 0, Math.PI * 2, false);
+    const inner = new THREE.Path();
+    inner.absarc(0, 0, 4.4, 0, Math.PI * 2, true);
+    outer.holes.push(inner);
+
+    const geo = new THREE.ExtrudeGeometry(outer, {
+      depth: 0.004,
+      bevelEnabled: false,
+      curveSegments: 48,
+    });
+    geo.rotateX(-Math.PI / 2);
+    return geo;
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      medallionGeo.dispose();
+    };
+  }, [medallionGeo]);
 
   return (
     <group name="grand-hall">
-      {/* Veined cream marble floor */}
+      {/* Physical dark marble circular medallion inlay seated at y = 1.200..1.204m */}
       <mesh
+        name="grand-hall-floor-medallion"
+        geometry={medallionGeo}
         position={[0, floorY, 0]}
-        rotation={[-Math.PI / 2, 0, 0]}
-        material={materials.lightMarble}
-        receiveShadow
-      >
-        <planeGeometry args={[width, depth]} />
-      </mesh>
-
-      {/* Dark marble perimeter border inlay (polygonOffset prevents z-fighting) */}
-      <mesh
-        position={[0, floorY + 0.004, 0]}
-        rotation={[-Math.PI / 2, 0, 0]}
         material={materials.darkMarbleInlay}
         receiveShadow
-      >
-        <ringGeometry args={[4.4, 4.9, 48]} />
-      </mesh>
-      {/* Ceremonial burgundy carpet runner along main North-South axis */}
-      <mesh
-        position={[0, floorY + 0.008, 0]}
-        rotation={[-Math.PI / 2, 0, 0]}
-        material={materials.burgundyRunner}
-        receiveShadow
-      >
-        <planeGeometry args={[3.4, depth + 0.12]} />
-      </mesh>
-      {/* Brass runner edge trims */}
-      {[-1.76, 1.76].map((tx) => (
-        <mesh
-          key={tx}
-          position={[tx, floorY + 0.011, 0]}
-          rotation={[-Math.PI / 2, 0, 0]}
-          material={materials.antiqueGold}
-        >
-          <planeGeometry args={[0.09, depth + 0.12]} />
-        </mesh>
-      ))}
+      />
 
-      {/* North Dividing Wall (z = -8) with centered archway into First Gallery */}
-      <mesh
-        position={[-(maxX + northArchWidth / 2) / 2, wallMidY, minZ]}
-        material={materials.ivoryLimestone}
-        castShadow
-        receiveShadow
-      >
-        <boxGeometry args={[maxX - northArchWidth / 2 + 0.35, wallH, WALL_THICKNESS]} />
-      </mesh>
-      <mesh
-        position={[(maxX + northArchWidth / 2) / 2, wallMidY, minZ]}
-        material={materials.ivoryLimestone}
-        castShadow
-        receiveShadow
-      >
-        <boxGeometry args={[maxX - northArchWidth / 2 + 0.35, wallH, WALL_THICKNESS]} />
-      </mesh>
-      <mesh
-        position={[0, floorY + northArchHeight + (ceilingY - (floorY + northArchHeight)) / 2, minZ]}
-        material={materials.ivoryLimestone}
-        castShadow
-        receiveShadow
-      >
-        <boxGeometry args={[northArchWidth, ceilingY - (floorY + northArchHeight), WALL_THICKNESS]} />
-      </mesh>
+      {/* North Archway surround into First Gallery */}
       <PortalSurround
         position={[0, floorY + northArchHeight - 0.2, minZ]}
         width={northArchWidth}
@@ -218,40 +188,13 @@ export function GrandHall({ materials }: GrandHallProps) {
         <boxGeometry args={[width - 1.2, 0.08, 0.1]} />
       </mesh>
 
-      {/* West & East Dividing Walls (x = ±12) with portals to Gallery Wings */}
+      {/* West & East Gallery Wing portals, wainscot, and mezzanine balconies */}
       {[-1, 1].map((side) => {
         const wx = side * maxX;
         const innerRot = side === -1 ? Math.PI / 2 : -Math.PI / 2;
         const innerX = side * (maxX - WALL_THICKNESS / 2);
         return (
           <group key={side}>
-            {/* South segment */}
-            <mesh
-              position={[wx, wallMidY, (maxZ + sidePortalWidth / 2) / 2]}
-              material={materials.ivoryLimestone}
-              castShadow
-              receiveShadow
-            >
-              <boxGeometry args={[WALL_THICKNESS, wallH, maxZ - sidePortalWidth / 2 + 0.35]} />
-            </mesh>
-            {/* North segment */}
-            <mesh
-              position={[wx, wallMidY, (minZ - sidePortalWidth / 2) / 2]}
-              material={materials.ivoryLimestone}
-              castShadow
-              receiveShadow
-            >
-              <boxGeometry args={[WALL_THICKNESS, wallH, Math.abs(minZ) - sidePortalWidth / 2 + 0.35]} />
-            </mesh>
-            {/* Header lintel */}
-            <mesh
-              position={[wx, floorY + sidePortalHeight + (ceilingY - (floorY + sidePortalHeight)) / 2, 0]}
-              material={materials.ivoryLimestone}
-              castShadow
-              receiveShadow
-            >
-              <boxGeometry args={[WALL_THICKNESS, ceilingY - (floorY + sidePortalHeight), sidePortalWidth]} />
-            </mesh>
             <PortalSurround
               position={[wx, floorY + sidePortalHeight - 0.2, 0]}
               width={sidePortalWidth}
@@ -274,19 +217,6 @@ export function GrandHall({ materials }: GrandHallProps) {
               materials={materials}
             />
 
-            {/* Grand corner & flanking classical columns supporting mezzanine */}
-            {[-5.6, 5.6].map((cz) => (
-              <ArchitecturalColumn
-                key={cz}
-                position={[side * (maxX - mezzanineDepth - 0.2), floorY, cz]}
-                height={upperY - floorY}
-                radiusBottom={0.34}
-                radiusTop={0.28}
-                materials={materials}
-                castShadow={false}
-              />
-            ))}
-
             {/* Upper mezzanine balcony shelf */}
             <mesh
               position={[side * (maxX - mezzanineDepth / 2), upperY - 0.18, 0]}
@@ -305,6 +235,19 @@ export function GrandHall({ materials }: GrandHallProps) {
           </group>
         );
       })}
+
+      {/* Grand Hall interior mezzanine columns (positions shared with cameraCollision.ts) */}
+      {INTERIOR_COLUMN_POSITIONS.map(([cx, cz], idx) => (
+        <ArchitecturalColumn
+          key={`gh-col-${idx}`}
+          position={[cx, floorY, cz]}
+          height={upperY - floorY}
+          radiusBottom={0.34}
+          radiusTop={0.28}
+          materials={materials}
+          castShadow={false}
+        />
+      ))}
 
       {/* Interior wainscot along South wall flanking main entrance */}
       <WainscotStrip
@@ -332,7 +275,7 @@ export function GrandHall({ materials }: GrandHallProps) {
         materials={materials}
       />
 
-      {/* Upper North & South perimeter cornice molding inside Grand Hall */}
+      {/* Upper perimeter cornice molding inside Grand Hall */}
       <mesh position={[0, ceilingY - 0.35, minZ + 0.5]} material={materials.stoneTrim}>
         <boxGeometry args={[width, 0.7, 0.6]} />
       </mesh>

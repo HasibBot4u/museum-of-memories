@@ -1,22 +1,24 @@
 # The Museum of Memories
 
-**Status:** Phase 2 — 3D World Engine, Palace Architecture & First Tested Vertical Slice
+**Status:** Phase 2.1 — Critical 3D Geometry, Camera & Visual Stabilization
 
 **Production Worker URL:** `https://museum-of-memories.mdhosainp414.workers.dev`
 
 The Museum of Memories is a long-term project to build a mobile-first, cinematic, interactive 3D museum website. Over future phases, it will house a palace-like multi-floor 3D museum featuring Story Mode, Free Mode, a controllable 3D character, spatial galleries for photos and videos, and a dedicated administration panel.
 
-Phase 2 builds the interactive Three.js / React Three Fiber palace museum vertical slice on top of the audited Phase 1 domain model and Cloudflare Workers Static Assets deployment configuration.
+Phase 2 / 2.1 builds and stabilizes the interactive Three.js / React Three Fiber palace museum vertical slice on top of the audited Phase 1 domain model and Cloudflare Workers Static Assets deployment configuration.
 
-## What Is Included in Phase 2
+## What Is Included in Phase 2 / 2.1
 
-- Full-screen 3D palace development preview with 4 developer camera inspection presets (`Exterior`, `Grand Hall`, `First Gallery`, `Internal Staircase`) and a toggle to the preserved Phase 1 foundation view
-- Connected European neoclassical palace vertical slice: **Exterior → Entrance Stairs → Main Door (fixed open) → Grand Hall → First Gallery (+ East/West Wings) → North Salon & Bifurcated Internal Staircase**
+- Full-screen 3D palace development preview with 4 collision-protected developer camera presets (`Exterior`, `Grand Hall`, `First Gallery`, `Internal Staircase`), a collapsible developer `Diagnostics` panel, and a toggle to the preserved Phase 1 foundation view
+- Connected European neoclassical palace vertical slice: **Exterior → Unified Extruded Entrance Stairs → Main Door (fixed open) → Grand Hall → First Gallery (+ East/West Wings) → North Salon & Unified Extruded Bifurcated Internal Staircase**
+- Single-source-of-truth structural slabs & walls (`MuseumFloorSystem` / `WALL_SEGMENTS`) eliminating floor z-fighting and wall-to-wall intersections without `polygonOffset` hacks
+- Real AABB camera collision clamping, bounded pan target, and collision-safe multi-waypoint preset transitions verified across all 12 ordered preset pairs
 - Procedural `CanvasTexture` PBR materials (veined cream marble, ivory ashlar limestone, dark walnut, travertine, lawn, blank archival linen insets) and `RoomEnvironment` IBL via `PMREMGenerator`
 - **100 fixed Ground Floor slots** (5 connected zones × 20 each) bound strictly to `GROUND_FLOOR_ID` and `buildFloorSlotIds()`, rendered visibly as archival empty linen frames using `InstancedMesh`
 - Reusable deterministic **20-slot Friend Floor template** accepting any valid `FriendFloorId`
-- Mobile-first rendering discipline (`frameloop="demand"`, `isSoftwareGl` probe, tight shadow frustum, ErrorBoundary + WebGL context-loss fallback, resource disposal)
-- Automated Phase 1 domain tests and Phase 2 spatial layout tests
+- Mobile-first rendering discipline (`frameloop="demand"`, `isSoftwareGl` probe, shared unit geometries, tight shadow frustum, ErrorBoundary with `Retry 3D Preview` + WebGL context-loss/restore cleanup, resource disposal)
+- `21` automated unit tests covering Phase 1 domain rules, Phase 2 spatial layouts, and Phase 2.1 floor/stair/wall/camera geometry invariants
 - Preserved Phase 1 documentation, strict `.gitignore`, `bun.lock`, and Cloudflare Workers Static Assets (`wrangler.jsonc`)
 
 ## What Is Explicitly Deferred (Phase 3+)
@@ -89,8 +91,10 @@ bun run clean      # Remove generated dist/ output only
 │   │   │   ├── GrandHall.tsx
 │   │   │   ├── InternalStaircase.tsx
 │   │   │   ├── MainEntrance.tsx
-│   │   │   └── MuseumExterior.tsx
+│   │   │   ├── MuseumExterior.tsx
+│   │   │   └── MuseumFloorSystem.tsx
 │   │   ├── camera/
+│   │   │   ├── cameraCollision.ts
 │   │   │   └── CameraRig.tsx
 │   │   ├── components/
 │   │   │   ├── ArchitecturalColumn.tsx
@@ -101,7 +105,10 @@ bun run clean      # Remove generated dist/ output only
 │   │   │   ├── groundFloorLayout.ts
 │   │   │   ├── museumCoordinates.ts
 │   │   │   ├── museumDimensions.ts
-│   │   │   └── museumLayout.test.ts
+│   │   │   ├── museumGeometry.test.ts
+│   │   │   ├── museumLayout.test.ts
+│   │   │   ├── museumStructure.ts
+│   │   │   └── stairGeometry.ts
 │   │   ├── materials/
 │   │   │   ├── museumMaterials.ts
 │   │   │   └── palette.ts

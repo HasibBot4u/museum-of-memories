@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
@@ -8,12 +8,15 @@ import { GrandHall } from './architecture/GrandHall';
 import { InternalStaircase } from './architecture/InternalStaircase';
 import { MainEntrance } from './architecture/MainEntrance';
 import { MuseumExterior } from './architecture/MuseumExterior';
+import { MuseumFloorSystem } from './architecture/MuseumFloorSystem';
 import { CameraRig } from './camera/CameraRig';
 import { InstancedEmptyFrames } from './components/InstancedEmptyFrames';
 import { GROUND_FLOOR_SLOT_LAYOUT } from './layout/groundFloorLayout';
 import type { CameraPreset } from './layout/museumCoordinates';
 import { createMuseumMaterials } from './materials/museumMaterials';
 import { MUSEUM_PALETTE } from './materials/palette';
+
+export type WebGlContextState = 'active' | 'lost' | 'unsupported' | 'error';
 
 export interface MuseumRenderStats {
   calls: number;
@@ -25,6 +28,7 @@ export interface MuseumRenderStats {
   groundFloorSlots: number;
   isSoftwareGl: boolean;
   rendererInfo: string;
+  contextState: WebGlContextState;
 }
 
 declare global {
@@ -38,20 +42,26 @@ interface MuseumSceneProps {
   presetVersion: number;
   isSoftwareGl: boolean;
   rendererInfo: string;
+  contextState: WebGlContextState;
+  onStatsUpdate?: (stats: MuseumRenderStats) => void;
 }
 
 /**
- * Full connected Phase 2 neoclassical museum scene:
- * Exterior -> Entrance Stairs -> Open Main Door -> Grand Hall ->
- * First Gallery & East/West Wings -> North Salon -> Bifurcated Internal Staircase.
+ * Full connected Phase 2.1 neoclassical museum scene:
+ * MuseumFloorSystem (sole owner of grounds, foundation, finished slabs, runner, walls) ->
+ * Exterior Details -> Unified Extruded Entrance Stairs -> Open Main Door ->
+ * Grand Hall -> Galleries -> Unified Extruded Internal Staircase.
  */
 export function MuseumScene({
   activePreset,
   presetVersion,
   isSoftwareGl,
   rendererInfo,
+  contextState,
+  onStatsUpdate,
 }: MuseumSceneProps) {
   const { gl, scene, invalidate } = useThree();
+  const lastStatsKeyRef = useRef('');
 
   const materials = useMemo(
     () => createMuseumMaterials(gl.capabilities.getMaxAnisotropy()),
@@ -94,7 +104,8 @@ export function MuseumScene({
   useFrame(({ gl: renderer, scene: currentScene, camera }) => {
     renderer.info.reset();
     renderer.render(currentScene, camera);
-    window.__MUSEUM_RENDER_STATS__ = {
+
+    const stats: MuseumRenderStats = {
       calls: renderer.info.render.calls,
       triangles: renderer.info.render.triangles,
       points: renderer.info.render.points,
@@ -104,7 +115,17 @@ export function MuseumScene({
       groundFloorSlots: GROUND_FLOOR_SLOT_LAYOUT.length,
       isSoftwareGl,
       rendererInfo,
+      contextState,
     };
+    window.__MUSEUM_RENDER_STATS__ = stats;
+
+    if (onStatsUpdate) {
+      const key = `${stats.calls}:${stats.triangles}:${stats.geometries}:${stats.textures}:${stats.contextState}`;
+      if (key !== lastStatsKeyRef.current) {
+        lastStatsKeyRef.current = key;
+        onStatsUpdate(stats);
+      }
+    }
   }, 1);
 
   return (
@@ -175,14 +196,17 @@ export function MuseumScene({
         color="#FFE2AE"
       />
 
-      {/* Camera rig */}
+      {/* Collision-protected camera rig */}
       <CameraRig
         activePreset={activePreset}
         presetVersion={presetVersion}
         isSoftwareGl={isSoftwareGl}
       />
 
-      {/* Connected European neoclassical palace vertical slice */}
+      {/* Sole source of truth for grounds, foundations, finished slabs, runner, and walls */}
+      <MuseumFloorSystem materials={materials} />
+
+      {/* Architectural details & unified extruded stairs */}
       <MuseumExterior materials={materials} />
       <EntranceStairs materials={materials} />
       <MainEntrance materials={materials} />

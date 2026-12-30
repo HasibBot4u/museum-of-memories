@@ -1,10 +1,10 @@
-import { useLayoutEffect, useMemo, useRef } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import type { MuseumMaterialSet } from '../materials/museumMaterials';
 
 interface BalustradeRunProps {
-  start: [number, number, number];
-  end: [number, number, number];
+  start: readonly [number, number, number];
+  end: readonly [number, number, number];
   height?: number;
   spacing?: number;
   materials: MuseumMaterialSet;
@@ -12,6 +12,12 @@ interface BalustradeRunProps {
 
 /**
  * Instanced classical stone balustrade with dark-walnut/antique-gold handrail.
+ *
+ * Lifecycle guarantees:
+ * - Endpoint calculations depend on primitive numeric coordinates (sx, sy, sz, ex, ey, ez),
+ *   never on recreated inline array references.
+ * - Baluster BufferGeometry is created once per `height` and disposed exclusively in its
+ *   owning useEffect cleanup (never inside the matrix-update useLayoutEffect).
  */
 export function BalustradeRun({
   start,
@@ -20,33 +26,45 @@ export function BalustradeRun({
   spacing = 0.42,
   materials,
 }: BalustradeRunProps) {
+  const [sx, sy, sz] = start;
+  const [ex, ey, ez] = end;
   const instancedRef = useRef<THREE.InstancedMesh>(null);
 
   const runData = useMemo(() => {
-    const dx = end[0] - start[0];
-    const dz = end[2] - start[2];
+    const dx = ex - sx;
+    const dz = ez - sz;
     const length = Math.hypot(dx, dz);
-    const dy = end[1] - start[1];
+    const dy = ey - sy;
     const angleY = -Math.atan2(dz, dx);
     const slopeAngle = Math.atan2(dy, Math.max(length, 1e-4));
     const count = Math.max(2, Math.floor(length / spacing));
     return { dx, dy, dz, length, angleY, slopeAngle, count };
-  }, [start, end, spacing]);
+  }, [sx, sy, sz, ex, ey, ez, spacing]);
 
   const balusterGeo = useMemo(() => {
-    const h = height - 0.24;
+    const h = Math.max(0.2, height - 0.24);
     return new THREE.CylinderGeometry(0.048, 0.068, h, 8);
   }, [height]);
 
+  // Dispose geometry strictly when height changes or this component unmounts
+  useEffect(() => {
+    return () => {
+      balusterGeo.dispose();
+    };
+  }, [balusterGeo]);
+
+  // Update instance transforms without ever disposing active geometry
   useLayoutEffect(() => {
     const mesh = instancedRef.current;
     if (!mesh) return;
     const dummy = new THREE.Object3D();
+    const balusterMidOffset = 0.14 + Math.max(0.2, height - 0.24) / 2;
+
     for (let i = 0; i < runData.count; i++) {
       const t = (i + 0.5) / runData.count;
-      const x = start[0] + runData.dx * t;
-      const y = start[1] + runData.dy * t + 0.14 + (height - 0.24) / 2;
-      const z = start[2] + runData.dz * t;
+      const x = sx + runData.dx * t;
+      const y = sy + runData.dy * t + balusterMidOffset;
+      const z = sz + runData.dz * t;
       dummy.position.set(x, y, z);
       dummy.rotation.set(0, 0, 0);
       dummy.scale.set(1, 1, 1);
@@ -55,16 +73,12 @@ export function BalustradeRun({
     }
     mesh.instanceMatrix.needsUpdate = true;
     mesh.computeBoundingSphere();
+  }, [sx, sy, sz, runData, height]);
 
-    return () => {
-      balusterGeo.dispose();
-    };
-  }, [start, runData, height, balusterGeo]);
-
-  const midX = (start[0] + end[0]) / 2;
-  const midY = (start[1] + end[1]) / 2;
-  const midZ = (start[2] + end[2]) / 2;
-  const railLength = Math.hypot(runData.length, runData.dy) + 0.12;
+  const midX = (sx + ex) / 2;
+  const midY = (sy + ey) / 2;
+  const midZ = (sz + ez) / 2;
+  const railLength = Math.hypot(runData.length, runData.dy) + 0.08;
 
   return (
     <group>
@@ -83,7 +97,7 @@ export function BalustradeRun({
         args={[balusterGeo, materials.lightMarble, runData.count]}
       />
 
-      {/* Top carved stone coping */}
+      {/* Top carved dark-walnut handrail */}
       <mesh
         position={[midX, midY + height - 0.06, midZ]}
         rotation={[0, runData.angleY, runData.slopeAngle]}
@@ -105,7 +119,7 @@ export function BalustradeRun({
 }
 
 interface WallMoldingProps {
-  position: [number, number, number];
+  position: readonly [number, number, number];
   length: number;
   rotationY?: number;
   materials: MuseumMaterialSet;
@@ -121,7 +135,7 @@ export function WainscotStrip({
   materials,
 }: WallMoldingProps) {
   return (
-    <group position={position} rotation={[0, rotationY, 0]}>
+    <group position={[position[0], position[1], position[2]]} rotation={[0, rotationY, 0]}>
       {/* Baseboard plinth */}
       <mesh position={[0, 0.12, 0.04]} material={materials.darkWalnut}>
         <boxGeometry args={[length, 0.24, 0.08]} />
@@ -143,7 +157,7 @@ export function WainscotStrip({
 }
 
 interface ArchOpeningHeaderProps {
-  position: [number, number, number];
+  position: readonly [number, number, number];
   width: number;
   depth: number;
   rotationY?: number;
@@ -162,7 +176,7 @@ export function PortalSurround({
 }: ArchOpeningHeaderProps) {
   const jambW = 0.34;
   return (
-    <group position={position} rotation={[0, rotationY, 0]}>
+    <group position={[position[0], position[1], position[2]]} rotation={[0, rotationY, 0]}>
       {/* Left jamb */}
       <mesh position={[-(width / 2 + jambW / 2), -2.4, 0]} material={materials.stoneTrim}>
         <boxGeometry args={[jambW, 4.8, depth + 0.18]} />

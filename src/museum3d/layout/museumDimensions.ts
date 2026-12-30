@@ -12,8 +12,12 @@
 
 export const MUSEUM_ORIGIN = Object.freeze({ x: 0, y: 0, z: 0 });
 
+export const FLOOR_SLAB_THICKNESS = 0.24;
+
 export const ELEVATIONS = Object.freeze({
   exteriorGroundY: 0,
+  lawnBedTopY: -0.04,
+  structuralFoundationTopY: 1.2 - FLOOR_SLAB_THICKNESS, // 0.96m — strictly below finished marble floor
   groundFloorY: 1.2,
   upperFloorY: 6.8,
   galleryCeilingY: 6.8,

@@ -98,7 +98,7 @@ export const DEVELOPER_CAMERA_PRESETS: readonly CameraPreset[] = [
     id: 'exterior',
     label: 'Exterior',
     position: { x: 19.5, y: 8.2, z: 37.5 },
-    target: { x: 0, y: 5.8, z: 8.0 },
+    target: { x: 0, y: 5.4, z: 12.2 },
     fov: 46,
   },
   {
