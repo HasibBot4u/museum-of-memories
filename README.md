@@ -1,35 +1,37 @@
 # The Museum of Memories
 
-**Status:** Phase 1 — Static Foundation (Audit Remediated)
+**Status:** Phase 2 — 3D World Engine, Palace Architecture & First Tested Vertical Slice
 
 **Production Worker URL:** `https://museum-of-memories.mdhosainp414.workers.dev`
 
 The Museum of Memories is a long-term project to build a mobile-first, cinematic, interactive 3D museum website. Over future phases, it will house a palace-like multi-floor 3D museum featuring Story Mode, Free Mode, a controllable 3D character, spatial galleries for photos and videos, and a dedicated administration panel.
 
-Phase 1 establishes only the clean, modular React + TypeScript + Vite repository foundation, Cloudflare Workers Static Assets deployment configuration, Bun lockfile, security baseline, domain identity model, and documentation.
+Phase 2 builds the interactive Three.js / React Three Fiber palace museum vertical slice on top of the audited Phase 1 domain model and Cloudflare Workers Static Assets deployment configuration.
 
-## What Is Included in Phase 1
+## What Is Included in Phase 2
 
-- Static React + TypeScript + Vite application integrated with `@cloudflare/vite-plugin` and `wrangler.jsonc`
-- Restrained, mobile-first placeholder landing screen (no permanent architectural, colour, lighting, or interior design decisions)
-- Clearly marked **Upcoming** descriptions for Story Mode and Free Mode (not interactive controls)
-- Pure V1 foundation constants, 6 distinct branded identifier types (`FloorId`, `FriendId`, `SlotId`, `MediaId`, `DriveFileId`, `DriveAccountId`), opaque order-independent Friend Floor IDs, and strict capacity-aware slot validation with unit tests
-- Persistent Bun lockfile (`bun.lock`) and zero unused template runtime dependencies
-- Complete Phase 1 project documentation in `docs/`
-- Strict `.gitignore` and placeholder-only `.env.example`
+- Full-screen 3D palace development preview with 4 developer camera inspection presets (`Exterior`, `Grand Hall`, `First Gallery`, `Internal Staircase`) and a toggle to the preserved Phase 1 foundation view
+- Connected European neoclassical palace vertical slice: **Exterior → Entrance Stairs → Main Door (fixed open) → Grand Hall → First Gallery (+ East/West Wings) → North Salon & Bifurcated Internal Staircase**
+- Procedural `CanvasTexture` PBR materials (veined cream marble, ivory ashlar limestone, dark walnut, travertine, lawn, blank archival linen insets) and `RoomEnvironment` IBL via `PMREMGenerator`
+- **100 fixed Ground Floor slots** (5 connected zones × 20 each) bound strictly to `GROUND_FLOOR_ID` and `buildFloorSlotIds()`, rendered visibly as archival empty linen frames using `InstancedMesh`
+- Reusable deterministic **20-slot Friend Floor template** accepting any valid `FriendFloorId`
+- Mobile-first rendering discipline (`frameloop="demand"`, `isSoftwareGl` probe, tight shadow frustum, ErrorBoundary + WebGL context-loss fallback, resource disposal)
+- Automated Phase 1 domain tests and Phase 2 spatial layout tests
+- Preserved Phase 1 documentation, strict `.gitignore`, `bun.lock`, and Cloudflare Workers Static Assets (`wrangler.jsonc`)
 
-## What Is Explicitly Deferred
+## What Is Explicitly Deferred (Phase 3+)
 
-The following are **not** implemented in Phase 1:
+The following are **not** implemented in Phase 2:
 
-- 3D museum engine (Three.js / React Three Fiber)
-- Story Mode and Free Mode interactions
-- 3D character, virtual joystick, touch-drag camera, and collision systems
+- Story Mode, vertical scroll timeline, and Story reset
+- Free Mode, virtual joystick, and character walking / animation / collision
+- Bidirectional Story ↔ Free Mode transitions
+- Fullscreen media viewer
 - Admin Panel and authentication
 - Cloudflare Worker API endpoints / backend server
 - Google Drive, Google Picker, and OAuth
 - Supabase / PostgreSQL database integration
-- File uploads or media streaming
+- File uploads, media streaming, or PWA installation
 
 ## Production Architecture
 
@@ -40,7 +42,7 @@ The following are **not** implemented in Phase 1:
 | Vite-to-Workers integration | `@cloudflare/vite-plugin` + `wrangler.jsonc` |
 | Future database, auth, roles & permissions | Supabase (PostgreSQL) |
 | Future physical photo & video storage | Google Drive (dedicated Museum Library & Google Picker) |
-| Future 3D Museum Engine | Three.js / React Three Fiber |
+| 3D Museum Engine | Three.js (`0.188.0`) / React Three Fiber (`9.8.2`) |
 | Development environment only | Google AI Studio |
 
 ## Package Manager & Scripts
@@ -51,8 +53,8 @@ Use **Bun** consistently across local development and Cloudflare builds (`bun.lo
 bun install        # Install dependencies from bun.lock
 bun run dev        # Start local Vite dev server on port 3000
 bun run typecheck  # Run TypeScript type checking (tsc --noEmit)
-bun run test       # Run domain foundation unit tests (tsx --test)
-bun run build      # Typecheck, run unit tests, and build Vite + Worker output into dist/
+bun run test       # Run Phase 1 domain & Phase 2 spatial layout unit tests
+bun run build      # Typecheck, run all unit tests, and build Vite + Worker output into dist/
 bun run preview    # Preview the production build locally
 bun run clean      # Remove generated dist/ output only
 ```
@@ -63,6 +65,8 @@ bun run clean      # Remove generated dist/ output only
 ├── docs/
 │   ├── ARCHITECTURE.md
 │   ├── PHASE1_CHECKLIST.md
+│   ├── PHASE2_CHECKLIST.md
+│   ├── PHASE2_DESIGN.md
 │   ├── PHASE_PLAN.md
 │   ├── PROJECT_CHARTER.md
 │   ├── SECURITY_BASELINE.md
@@ -73,10 +77,37 @@ bun run clean      # Remove generated dist/ output only
 │   │   ├── HeroSection.tsx
 │   │   ├── MuseumFooter.tsx
 │   │   ├── MuseumHeader.tsx
+│   │   ├── Phase1FoundationView.tsx
 │   │   └── UpcomingModesSection.tsx
 │   ├── config/
 │   │   ├── museumFoundation.test.ts
 │   │   └── museumFoundation.ts
+│   ├── museum3d/
+│   │   ├── architecture/
+│   │   │   ├── EntranceStairs.tsx
+│   │   │   ├── GalleryRoom.tsx
+│   │   │   ├── GrandHall.tsx
+│   │   │   ├── InternalStaircase.tsx
+│   │   │   ├── MainEntrance.tsx
+│   │   │   └── MuseumExterior.tsx
+│   │   ├── camera/
+│   │   │   └── CameraRig.tsx
+│   │   ├── components/
+│   │   │   ├── ArchitecturalColumn.tsx
+│   │   │   ├── DecorativeTrim.tsx
+│   │   │   └── InstancedEmptyFrames.tsx
+│   │   ├── layout/
+│   │   │   ├── friendFloorLayout.ts
+│   │   │   ├── groundFloorLayout.ts
+│   │   │   ├── museumCoordinates.ts
+│   │   │   ├── museumDimensions.ts
+│   │   │   └── museumLayout.test.ts
+│   │   ├── materials/
+│   │   │   ├── museumMaterials.ts
+│   │   │   └── palette.ts
+│   │   ├── MuseumCanvas.tsx
+│   │   ├── MuseumScene.tsx
+│   │   └── PreviewOverlay.tsx
 │   ├── App.tsx
 │   ├── index.css
 │   └── main.tsx
@@ -99,6 +130,8 @@ bun run clean      # Remove generated dist/ output only
 - [Phase Plan](docs/PHASE_PLAN.md)
 - [Security Baseline](docs/SECURITY_BASELINE.md)
 - [Phase 1 Checklist](docs/PHASE1_CHECKLIST.md)
+- [Phase 2 Design](docs/PHASE2_DESIGN.md)
+- [Phase 2 Checklist](docs/PHASE2_CHECKLIST.md)
 
 ## Deploying to Cloudflare Workers via GitHub
 
