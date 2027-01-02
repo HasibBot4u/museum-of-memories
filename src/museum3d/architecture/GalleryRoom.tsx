@@ -1,4 +1,5 @@
 import { PortalSurround, WainscotStrip } from '../components/DecorativeTrim';
+import { FIRST_GALLERY_PORTAL } from '../layout/inspectionGeometry';
 import {
   ELEVATIONS,
   FIRST_GALLERY_DIMS,
@@ -50,12 +51,7 @@ export function GalleryRoom({ materials }: GalleryRoomProps) {
         })}
 
         {/* Archway surround into North Staircase Salon */}
-        <PortalSurround
-          position={[0, floorY + fg.northArchHeight - 0.2, fg.minZ]}
-          width={fg.northArchWidth}
-          depth={WALL_THICKNESS}
-          materials={materials}
-        />
+        <PortalSurround portal={FIRST_GALLERY_PORTAL} materials={materials} />
 
         {/* South & North Wainscot flanks */}
         {[-1, 1].map((side) => (

@@ -54,7 +54,7 @@ export function aabbCenterAndSize(box: Aabb3): {
 }
 
 /**
- * Checks whether two AABBs overlap strictly in X and Z (and optionally Y).
+ * Checks whether two AABBs overlap strictly in all three dimensions.
  * Shared touching boundaries within `eps` are allowed.
  */
 export function doBoxesOverlap(a: Aabb3, b: Aabb3, eps = 1e-4): boolean {
@@ -237,7 +237,7 @@ export const STAIR_LANDING_SLABS: readonly StructuralFloorSlab[] = Object.freeze
     surface: 'lightMarble',
     minX: -STAIRCASE_DIMS.midLandingHalfWidth,
     maxX: STAIRCASE_DIMS.midLandingHalfWidth,
-    minY: STAIRCASE_DIMS.midLandingY - 0.36,
+    minY: STAIRCASE_DIMS.midLandingY - STAIRCASE_DIMS.midLandingThickness,
     maxY: STAIRCASE_DIMS.midLandingY, // 4.00m exact match to lower step 16 top
     minZ: STAIRCASE_DIMS.midLandingMinZ,
     maxZ: STAIRCASE_DIMS.midLandingMaxZ, // -31.84m exact match to lower flight & upper flight start
@@ -248,7 +248,7 @@ export const STAIR_LANDING_SLABS: readonly StructuralFloorSlab[] = Object.freeze
     surface: 'lightMarble',
     minX: -(NORTH_SALON_DIMS.maxX - HALF_W), // -11.65 flush to west wall
     maxX: -(STAIRCASE_DIMS.upperFlightCenterOffsetX - STAIRCASE_DIMS.upperFlightWidth / 2), // -4.50
-    minY: ELEVATIONS.upperFloorY - 0.38,
+    minY: ELEVATIONS.upperFloorY - STAIRCASE_DIMS.upperLandingThickness,
     maxY: ELEVATIONS.upperFloorY, // 6.80m exact match to upper flight step 16 top
     minZ: STAIRCASE_DIMS.midLandingMaxZ + STAIRCASE_DIMS.upperStepCount * STAIRCASE_DIMS.upperTread, // -26.72
     maxZ: NORTH_SALON_DIMS.maxZ - HALF_W, // -24.35 flush to dividing wall
@@ -259,7 +259,7 @@ export const STAIR_LANDING_SLABS: readonly StructuralFloorSlab[] = Object.freeze
     surface: 'lightMarble',
     minX: STAIRCASE_DIMS.upperFlightCenterOffsetX - STAIRCASE_DIMS.upperFlightWidth / 2, // +4.50
     maxX: NORTH_SALON_DIMS.maxX - HALF_W, // +11.65 flush to east wall
-    minY: ELEVATIONS.upperFloorY - 0.38,
+    minY: ELEVATIONS.upperFloorY - STAIRCASE_DIMS.upperLandingThickness,
     maxY: ELEVATIONS.upperFloorY, // 6.80m exact match to upper flight step 16 top
     minZ: STAIRCASE_DIMS.midLandingMaxZ + STAIRCASE_DIMS.upperStepCount * STAIRCASE_DIMS.upperTread, // -26.72
     maxZ: NORTH_SALON_DIMS.maxZ - HALF_W, // -24.35 flush to dividing wall

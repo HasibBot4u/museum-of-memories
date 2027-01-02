@@ -1,6 +1,6 @@
 import { useEffect, useMemo } from 'react';
 import * as THREE from 'three';
-import { INTERIOR_COLUMN_POSITIONS } from '../camera/cameraCollision';
+import { INSPECTION_PORTALS, INTERIOR_COLUMN_POSITIONS } from '../layout/inspectionGeometry';
 import { ArchitecturalColumn } from '../components/ArchitecturalColumn';
 import {
   BalustradeRun,
@@ -122,15 +122,12 @@ export function GrandHall({ materials }: GrandHallProps) {
     floorY,
     ceilingY,
     northArchWidth,
-    northArchHeight,
-    sidePortalWidth,
-    sidePortalHeight,
     mezzanineDepth,
   } = GRAND_HALL_DIMS;
 
   const upperY = ELEVATIONS.upperFloorY;
 
-  // Physical 4mm dark marble medallion ring seated strictly on finished floor y = 1.200m
+  // Floor inlay is masked by the thicker ceremonial runner along the center axis.
   const medallionGeo = useMemo(() => {
     const outer = new THREE.Shape();
     outer.absarc(0, 0, 4.9, 0, Math.PI * 2, false);
@@ -165,12 +162,9 @@ export function GrandHall({ materials }: GrandHallProps) {
       />
 
       {/* North Archway surround into First Gallery */}
-      <PortalSurround
-        position={[0, floorY + northArchHeight - 0.2, minZ]}
-        width={northArchWidth}
-        depth={WALL_THICKNESS}
-        materials={materials}
-      />
+      {INSPECTION_PORTALS.filter(({ id }) => id !== 'first-gallery-north').map((portal) => (
+        <PortalSurround key={portal.id} portal={portal} materials={materials} />
+      ))}
       {/* Upper north wall architectural pilasters breaking up the double-height expanse */}
       {[-8.4, -3.9, 3.9, 8.4].map((px) => (
         <mesh
@@ -190,19 +184,10 @@ export function GrandHall({ materials }: GrandHallProps) {
 
       {/* West & East Gallery Wing portals, wainscot, and mezzanine balconies */}
       {[-1, 1].map((side) => {
-        const wx = side * maxX;
         const innerRot = side === -1 ? Math.PI / 2 : -Math.PI / 2;
         const innerX = side * (maxX - WALL_THICKNESS / 2);
         return (
           <group key={side}>
-            <PortalSurround
-              position={[wx, floorY + sidePortalHeight - 0.2, 0]}
-              width={sidePortalWidth}
-              depth={WALL_THICKNESS}
-              rotationY={Math.PI / 2}
-              materials={materials}
-            />
-
             {/* Wainscot dado along West/East wall flanking portal */}
             <WainscotStrip
               position={[innerX, floorY, 5.2]}
@@ -236,7 +221,7 @@ export function GrandHall({ materials }: GrandHallProps) {
         );
       })}
 
-      {/* Grand Hall interior mezzanine columns (positions shared with cameraCollision.ts) */}
+      {/* Grand Hall interior mezzanine columns (positions shared with the collision model) */}
       {INTERIOR_COLUMN_POSITIONS.map(([cx, cz], idx) => (
         <ArchitecturalColumn
           key={`gh-col-${idx}`}

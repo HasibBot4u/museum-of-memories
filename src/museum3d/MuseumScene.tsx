@@ -9,14 +9,16 @@ import { InternalStaircase } from './architecture/InternalStaircase';
 import { MainEntrance } from './architecture/MainEntrance';
 import { MuseumExterior } from './architecture/MuseumExterior';
 import { MuseumFloorSystem } from './architecture/MuseumFloorSystem';
-import { CameraRig } from './camera/CameraRig';
+import { CameraRig, type CameraStatus } from './camera/CameraRig';
+import type { CameraControlMode } from './camera/cameraControls';
 import { InstancedEmptyFrames } from './components/InstancedEmptyFrames';
 import { GROUND_FLOOR_SLOT_LAYOUT } from './layout/groundFloorLayout';
 import type { CameraPreset } from './layout/museumCoordinates';
 import { createMuseumMaterials } from './materials/museumMaterials';
 import { MUSEUM_PALETTE } from './materials/palette';
 
-export type WebGlContextState = 'active' | 'lost' | 'unsupported' | 'error';
+import type { RendererDetails, WebGlContextState } from './rendererDiagnostics';
+export type { WebGlContextState } from './rendererDiagnostics';
 
 export interface MuseumRenderStats {
   calls: number;
@@ -27,7 +29,7 @@ export interface MuseumRenderStats {
   textures: number;
   groundFloorSlots: number;
   isSoftwareGl: boolean;
-  rendererInfo: string;
+  renderer: RendererDetails;
   contextState: WebGlContextState;
 }
 
@@ -40,14 +42,15 @@ declare global {
 interface MuseumSceneProps {
   activePreset: CameraPreset;
   presetVersion: number;
-  isSoftwareGl: boolean;
-  rendererInfo: string;
+  cameraMode: CameraControlMode;
+  renderer: RendererDetails;
   contextState: WebGlContextState;
   onStatsUpdate?: (stats: MuseumRenderStats) => void;
+  onCameraStatus?: (status: CameraStatus) => void;
 }
 
 /**
- * Full connected Phase 2.1 neoclassical museum scene:
+ * Connected neoclassical museum scene:
  * MuseumFloorSystem (sole owner of grounds, foundation, finished slabs, runner, walls) ->
  * Exterior Details -> Unified Extruded Entrance Stairs -> Open Main Door ->
  * Grand Hall -> Galleries -> Unified Extruded Internal Staircase.
@@ -55,12 +58,14 @@ interface MuseumSceneProps {
 export function MuseumScene({
   activePreset,
   presetVersion,
-  isSoftwareGl,
-  rendererInfo,
+  cameraMode,
+  renderer: rendererDetails,
   contextState,
   onStatsUpdate,
+  onCameraStatus,
 }: MuseumSceneProps) {
   const { gl, scene, invalidate } = useThree();
+  const isSoftwareGl = rendererDetails.type === 'software';
   const lastStatsKeyRef = useRef('');
 
   const materials = useMemo(
@@ -68,15 +73,22 @@ export function MuseumScene({
     [gl]
   );
 
-  // Dispose procedural textures and shared PBR materials cleanly on unmount
+  // Remove stale diagnostics while the context is lost or the scene is unmounted.
+  useEffect(() => {
+    lastStatsKeyRef.current = '';
+    if (contextState === 'active') invalidate();
+    return () => { delete window.__MUSEUM_RENDER_STATS__; };
+  }, [contextState, invalidate]);
+
   useEffect(() => {
     return () => {
       materials.dispose();
     };
   }, [materials]);
 
-  // Procedural RoomEnvironment via PMREMGenerator so antique brass & marble reflect cleanly
+  // Rebuild the baked lighting after an actual restoration; the old GPU target contents are lost.
   useEffect(() => {
+    if (contextState !== 'active') return;
     const pmrem = new THREE.PMREMGenerator(gl);
     const roomEnv = new RoomEnvironment();
     const envTarget = pmrem.fromScene(roomEnv, 0.04);
@@ -90,7 +102,7 @@ export function MuseumScene({
       roomEnv.dispose();
       pmrem.dispose();
     };
-  }, [gl, scene, invalidate]);
+  }, [contextState, gl, scene, invalidate]);
 
   // Measure true scene draw-calls and triangles after rendering completes
   useEffect(() => {
@@ -102,6 +114,7 @@ export function MuseumScene({
   }, [gl]);
 
   useFrame(({ gl: renderer, scene: currentScene, camera }) => {
+    if (contextState !== 'active' || gl.getContext().isContextLost()) return;
     renderer.info.reset();
     renderer.render(currentScene, camera);
 
@@ -114,13 +127,13 @@ export function MuseumScene({
       textures: renderer.info.memory.textures,
       groundFloorSlots: GROUND_FLOOR_SLOT_LAYOUT.length,
       isSoftwareGl,
-      rendererInfo,
+      renderer: rendererDetails,
       contextState,
     };
     window.__MUSEUM_RENDER_STATS__ = stats;
 
     if (onStatsUpdate) {
-      const key = `${stats.calls}:${stats.triangles}:${stats.geometries}:${stats.textures}:${stats.contextState}`;
+      const key = `${stats.calls}:${stats.triangles}:${stats.geometries}:${stats.textures}:${stats.contextState}:${stats.renderer.type}:${stats.renderer.name}`;
       if (key !== lastStatsKeyRef.current) {
         lastStatsKeyRef.current = key;
         onStatsUpdate(stats);
@@ -200,7 +213,9 @@ export function MuseumScene({
       <CameraRig
         activePreset={activePreset}
         presetVersion={presetVersion}
+        cameraMode={cameraMode}
         isSoftwareGl={isSoftwareGl}
+        onCameraStatus={onCameraStatus}
       />
 
       {/* Sole source of truth for grounds, foundations, finished slabs, runner, and walls */}

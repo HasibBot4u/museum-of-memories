@@ -44,6 +44,13 @@ export const EXTERIOR_DIMS = Object.freeze({
   stairsRiser: 0.15, // 8 * 0.15 = 1.20m exact match to groundFloorY
   stairsTread: 0.46,
   stairsStartZ: 15.08, // 15.08 - 8 * 0.46 = 11.40m exact match to porticoFrontZ
+  stairCheekWidth: 0.92,
+  stairCheekHeight: 1.44,
+  doorJambWidth: 0.42,
+  doorLeafThickness: 0.13,
+  doorLeafInset: 0.04,
+  doorHingeZOffset: -0.1,
+  thresholdThickness: 0.03,
   doorWidth: 4.4,
   doorHeight: 5.2,
   doorLeafHeight: 4.15,
@@ -118,6 +125,8 @@ export const STAIRCASE_DIMS = Object.freeze({
   upperStepCount: 16, // 16 * 0.175 = 2.80m -> reaches upperFloorY = 6.80m
   upperTread: 0.32, // run = 5.12m -> ends at z = -26.72
   upperFlightCenterOffsetX: 5.65,
+  midLandingThickness: 0.36,
+  upperLandingThickness: 0.38,
 });
 
 export const FRAME_DIMS = Object.freeze({

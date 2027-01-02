@@ -92,34 +92,44 @@ export interface CameraPreset {
 /**
  * Temporary Phase 2 developer inspection camera presets.
  * These are camera inspection views only — not Story Mode or Free Mode.
+ *
+ * Each view is an authored, collision-safe composition:
+ * - Exterior: elevated three-quarter hero reveal that keeps the full palace,
+ *   portico pediment, roof lantern, doors and entrance stairs in a 16:9 frame.
+ * - Grand Hall: diagonal floor-level view across the chandelier, mezzanine,
+ *   west portal, columns and north archway.
+ * - First Gallery: diagonal gallery perspective along the framed west wall
+ *   toward the north archway.
+ * - Internal Staircase: elevated three-quarter view from the west mezzanine
+ *   landing capturing the lower flight, mid-landing and both return flights.
  */
 export const DEVELOPER_CAMERA_PRESETS: readonly CameraPreset[] = [
   {
     id: 'exterior',
     label: 'Exterior',
-    position: { x: 19.5, y: 8.2, z: 37.5 },
-    target: { x: 0, y: 5.4, z: 12.2 },
-    fov: 46,
+    position: { x: 13, y: 11.5, z: 46.5 },
+    target: { x: 4, y: 7.2, z: 8.5 },
+    fov: 54,
   },
   {
     id: 'grand-hall',
     label: 'Grand Hall',
-    position: { x: 0, y: 3.7, z: 6.4 },
-    target: { x: 0, y: 5.2, z: -12.0 },
-    fov: 58,
+    position: { x: 11.0, y: 2.8, z: 7.2 },
+    target: { x: -5.0, y: 5.8, z: -4.8 },
+    fov: 62,
   },
   {
     id: 'first-gallery',
     label: 'First Gallery',
-    position: { x: 6.2, y: 3.4, z: -10.5 },
-    target: { x: -3.2, y: 3.3, z: -19.8 },
-    fov: 54,
+    position: { x: 9, y: 2.8, z: -10.5 },
+    target: { x: -3.4, y: 3.0, z: -21.5 },
+    fov: 62,
   },
   {
     id: 'internal-staircase',
     label: 'Internal Staircase',
-    position: { x: 1.4, y: 4.5, z: -24.5 },
-    target: { x: 0, y: 4.3, z: -33.2 },
-    fov: 58,
+    position: { x: -11.0, y: 9.2, z: -24.8 },
+    target: { x: 3.4, y: 5.4, z: -30.8 },
+    fov: 66,
   },
 ] as const;

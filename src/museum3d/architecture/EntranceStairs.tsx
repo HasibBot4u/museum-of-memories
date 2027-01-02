@@ -1,5 +1,7 @@
 import { useEffect, useMemo } from 'react';
-import { ELEVATIONS, EXTERIOR_DIMS } from '../layout/museumDimensions';
+import { EXTERIOR_DIMS } from '../layout/museumDimensions';
+import { ENTRANCE_CHEEK_CAPS, ENTRANCE_CHEEKS } from '../layout/inspectionGeometry';
+import { aabbCenterAndSize } from '../layout/museumStructure';
 import {
   buildExteriorStairProfile,
   createExtrudedStairGeometry,
@@ -16,12 +18,7 @@ interface EntranceStairsProps {
  * zero duplicate side faces, meeting the portico slab flush at z=11.40m, y=1.20m.
  */
 export function EntranceStairs({ materials }: EntranceStairsProps) {
-  const { stairsWidth, stairsStepCount, stairsTread, stairsStartZ, porticoFrontZ } =
-    EXTERIOR_DIMS;
-
-  const cheekWidth = 0.92;
-  const runLength = stairsStepCount * stairsTread; // 3.68m exact (15.08 -> 11.40)
-  const cheekCenterZ = (stairsStartZ + porticoFrontZ) / 2;
+  const { stairsWidth, stairsStartZ } = EXTERIOR_DIMS;
 
   const stairGeo = useMemo(() => {
     return createExtrudedStairGeometry(buildExteriorStairProfile(), stairsWidth);
@@ -44,31 +41,33 @@ export function EntranceStairs({ materials }: EntranceStairsProps) {
       />
 
       {/* Flanking stone cheek walls seated strictly outside ±stairsWidth/2 */}
-      {[-1, 1].map((side) => {
-        const x = side * (stairsWidth / 2 + cheekWidth / 2);
+      {ENTRANCE_CHEEKS.map((cheek, index) => {
+        const { position, size } = aabbCenterAndSize(cheek);
+        const cap = aabbCenterAndSize(ENTRANCE_CHEEK_CAPS[index]);
+        const newelX = Math.sign(position[0]) * (stairsWidth / 2 + 0.67);
         return (
-          <group key={side}>
+          <group key={cheek.id}>
             {/* Solid cheek wall abutting portico edge flush at z=11.40 */}
             <mesh
-              position={[x, (ELEVATIONS.groundFloorY + 0.24) / 2, cheekCenterZ]}
+              position={position}
               material={materials.warmStone}
               castShadow
               receiveShadow
             >
-              <boxGeometry args={[cheekWidth, ELEVATIONS.groundFloorY + 0.24, runLength]} />
+              <boxGeometry args={size} />
             </mesh>
             {/* Coping cap seated cleanly on top of cheek wall */}
             <mesh
-              position={[x, ELEVATIONS.groundFloorY + 0.29, cheekCenterZ]}
+              position={cap.position}
               material={materials.stoneTrim}
               castShadow
               receiveShadow
             >
-              <boxGeometry args={[cheekWidth + 0.14, 0.1, runLength + 0.04]} />
+              <boxGeometry args={cap.size} />
             </mesh>
 
             {/* Front entry pedestal abutting front face of cheek wall at z=15.08 */}
-            <group position={[x, 0, stairsStartZ + 0.59]}>
+            <group position={[newelX, 0, stairsStartZ + 0.59]}>
               <mesh
                 position={[0, 0.62, 0]}
                 material={materials.stoneTrim}

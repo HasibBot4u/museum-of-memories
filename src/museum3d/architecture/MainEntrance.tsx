@@ -1,4 +1,6 @@
 import { ELEVATIONS, EXTERIOR_DIMS, WALL_THICKNESS } from '../layout/museumDimensions';
+import { ENTRANCE_THRESHOLD, entranceDoorLeaf } from '../layout/inspectionGeometry';
+import { aabbCenterAndSize } from '../layout/museumStructure';
 import type { MuseumMaterialSet } from '../materials/museumMaterials';
 
 interface MainEntranceProps {
@@ -10,12 +12,10 @@ interface MainEntranceProps {
  * framed with limestone architraves, brass push bars, kickplates, and fanlight transom.
  */
 export function MainEntrance({ materials }: MainEntranceProps) {
-  const { doorWidth, doorHeight, doorLeafHeight, doorOpenAngleRad, facadeFrontZ } =
+  const { doorWidth, doorHeight, doorLeafHeight, doorJambWidth: jambWidth, facadeFrontZ } =
     EXTERIOR_DIMS;
   const floorY = ELEVATIONS.groundFloorY;
-  const leafWidth = doorWidth / 2 - 0.04;
-  const leafThickness = 0.13;
-  const jambWidth = 0.42;
+  const sill = aabbCenterAndSize(ENTRANCE_THRESHOLD);
   const transomBaseY = floorY + doorLeafHeight;
   const transomHeight = doorHeight - doorLeafHeight;
 
@@ -23,11 +23,11 @@ export function MainEntrance({ materials }: MainEntranceProps) {
     <group name="main-entrance" position={[0, 0, facadeFrontZ]}>
       {/* Threshold marble sill */}
       <mesh
-        position={[0, floorY + 0.015, 0]}
+        position={[0, sill.position[1], 0]}
         material={materials.darkMarbleInlay}
         receiveShadow
       >
-        <boxGeometry args={[doorWidth + 0.8, 0.03, WALL_THICKNESS + 0.42]} />
+        <boxGeometry args={sill.size} />
       </mesh>
 
       {/* Outer carved jambs */}
@@ -100,14 +100,12 @@ export function MainEntrance({ materials }: MainEntranceProps) {
 
       {/* Two fixed-open dark walnut double doors swung inward 78 degrees */}
       {[-1, 1].map((side) => {
-        const hingeX = side * (doorWidth / 2 - 0.04);
-        const angle = side === -1 ? doorOpenAngleRad : -doorOpenAngleRad;
-        const leafOffsetX = side === -1 ? leafWidth / 2 : -leafWidth / 2;
+        const { hingeX, hingeZ, angle, offsetX: leafOffsetX, width: leafWidth, thickness: leafThickness } = entranceDoorLeaf(side);
 
         return (
           <group
             key={side}
-            position={[hingeX, floorY, -0.1]}
+            position={[hingeX, floorY, hingeZ - facadeFrontZ]}
             rotation={[0, angle, 0]}
           >
             {/* Primary solid walnut door slab */}

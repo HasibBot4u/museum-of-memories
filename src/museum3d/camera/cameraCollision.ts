@@ -1,436 +1,283 @@
-import type { Vec3Tuple } from '../layout/museumCoordinates';
+import { isFiniteVec3, type Vec3Tuple } from '../layout/museumCoordinates';
+import { ELEVATIONS, EXTERIOR_DIMS, FIRST_GALLERY_DIMS, GRAND_HALL_DIMS, NORTH_SALON_DIMS, STAIRCASE_DIMS, WING_GALLERY_DIMS } from '../layout/museumDimensions';
+import { boxPlanes, FORECOURT_WALKWAY, INSPECTION_PROJECTIONS, INSPECTION_STAIRS, type CollisionPlane, type InspectionSolid } from '../layout/inspectionGeometry';
 import {
-  ELEVATIONS,
-  EXTERIOR_DIMS,
-  GRAND_HALL_DIMS,
-  STAIRCASE_DIMS,
-} from '../layout/museumDimensions';
-import {
-  STAIR_LANDING_SLABS,
-  WALL_SEGMENTS,
-  type Aabb3,
+  EXTERIOR_GROUND_SLABS, FINISHED_FLOOR_SLABS, FOUNDATION_PODIUM_SLABS, STAIR_LANDING_SLABS, WALL_SEGMENTS,
 } from '../layout/museumStructure';
+
+/**
+ * Lens clearance: close enough to inspect paintings and walk up to walls, but still
+ * safely outside the 0.05 m near plane and far enough from look/orbit targets
+ * (0.06 m target clearance) that an 0.08 m orbit pivot stays target-safe when the
+ * lens is flush against a surface.
+ */
+export const CAMERA_CLEARANCE = 0.16;
+export const CAMERA_TARGET_CLEARANCE = 0.06;
+export const CAMERA_SWEEP_SKIN = 0.005; // World metres, in addition to the camera/target clearance.
+const SKIN = CAMERA_SWEEP_SKIN;
+const TARGET_CLEARANCE = CAMERA_TARGET_CLEARANCE;
+const LOWEST_GROUND = ELEVATIONS.lawnBedTopY;
+const EPSILON = 1e-9;
+
+export const CAMERA_TARGET_BOUNDS = Object.freeze({
+  minX: -36, maxX: 36, minY: 0.05, maxY: 20, minZ: -43, maxZ: 50,
+});
+
+export function buildCameraBlockers(): readonly InspectionSolid[] {
+  return Object.freeze([
+    ...WALL_SEGMENTS.map((wall) => ({ ...wall, id: `wall:${wall.id}` })),
+    ...FOUNDATION_PODIUM_SLABS, ...FINISHED_FLOOR_SLABS, ...EXTERIOR_GROUND_SLABS, ...STAIR_LANDING_SLABS,
+    ...INSPECTION_STAIRS, ...INSPECTION_PROJECTIONS,
+    FORECOURT_WALKWAY,
+  ].map((solid: InspectionSolid) => ({ ...solid, planes: solid.planes ?? boxPlanes(solid) })));
+}
+
+export const MUSEUM_CAMERA_BLOCKERS = buildCameraBlockers();
+
+export function distance(a: Vec3Tuple, b: Vec3Tuple): number {
+  return Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
+}
+
+export function interpolate(a: Vec3Tuple, b: Vec3Tuple, t: number): Vec3Tuple {
+  return { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t, z: a.z + (b.z - a.z) * t };
+}
+
+const dot = (a: Vec3Tuple, b: Vec3Tuple) => a.x * b.x + a.y * b.y + a.z * b.z;
+
+function withinBroadPhase(box: InspectionSolid, a: Vec3Tuple, b: Vec3Tuple, margin: number): boolean {
+  // The authored convex pieces have non-axis-aligned faces. Be conservative about their expanded corners.
+  const padding = (box.planes ? margin * 2 : margin) + EPSILON;
+  return Math.max(a.x, b.x) >= box.minX - padding && Math.min(a.x, b.x) <= box.maxX + padding &&
+    Math.max(a.y, b.y) >= box.minY - padding && Math.min(a.y, b.y) <= box.maxY + padding &&
+    Math.max(a.z, b.z) >= box.minZ - padding && Math.min(a.z, b.z) <= box.maxZ + padding;
+}
+
+function signedDepth(point: Vec3Tuple, plane: CollisionPlane, margin: number): number {
+  return dot(plane.normal, point) - plane.offset - margin;
+}
 
 export interface RayHitResult {
   readonly t: number;
   readonly blockerId: string;
   readonly normal: Vec3Tuple;
+  readonly origin: 'outside' | 'inside' | 'boundary';
+  /** Positive only for an embedded origin; distance to the nearest expanded face. */
+  readonly penetration: number;
 }
 
-export interface CameraTargetBounds {
-  readonly minX: number;
-  readonly maxX: number;
-  readonly minY: number;
-  readonly maxY: number;
-  readonly minZ: number;
-  readonly maxZ: number;
+export function isPointBlocked(point: Vec3Tuple, blockers = MUSEUM_CAMERA_BLOCKERS, margin = CAMERA_CLEARANCE): boolean {
+  return blockers.some((box) => withinBroadPhase(box, point, point, margin) &&
+    (box.planes ?? boxPlanes(box)).every((plane) => signedDepth(point, plane, margin) <= EPSILON));
 }
 
-/**
- * Bounded pan region preventing the OrbitControls target from being dragged
- * underground, above the roofline, or beyond the palace grounds.
- */
-export const CAMERA_TARGET_BOUNDS: CameraTargetBounds = Object.freeze({
-  minX: -24.5,
-  maxX: 24.5,
-  minY: 0.6,
-  maxY: 11.4,
-  minZ: -36.5,
-  maxZ: 24.0,
-});
-
-export const PORTICO_COLUMN_XS: readonly number[] = Object.freeze([
-  -6.25, -4.15, -2.15, 2.15, 4.15, 6.25,
-]);
-
-export const INTERIOR_COLUMN_POSITIONS: ReadonlyArray<readonly [number, number]> =
-  Object.freeze([
-    [-(GRAND_HALL_DIMS.maxX - GRAND_HALL_DIMS.mezzanineDepth - 0.2), -5.6],
-    [-(GRAND_HALL_DIMS.maxX - GRAND_HALL_DIMS.mezzanineDepth - 0.2), 5.6],
-    [GRAND_HALL_DIMS.maxX - GRAND_HALL_DIMS.mezzanineDepth - 0.2, -5.6],
-    [GRAND_HALL_DIMS.maxX - GRAND_HALL_DIMS.mezzanineDepth - 0.2, 5.6],
-  ]);
-
-/**
- * Dedicated invisible camera-blocker proxy boxes.
- * Derived directly from WALL_SEGMENTS (preserving all portals & archways),
- * structural columns, main portico roof, ceiling slabs, and solid stair blocks.
- */
-export function buildCameraBlockers(): readonly Aabb3[] {
-  const blockers: Aabb3[] = [];
-
-  // 1. All architectural wall segments (openings already excluded in WALL_SEGMENTS)
-  for (const wall of WALL_SEGMENTS) {
-    blockers.push({
-      id: `wall:${wall.id}`,
-      minX: wall.minX,
-      maxX: wall.maxX,
-      minY: wall.minY,
-      maxY: wall.maxY,
-      minZ: wall.minZ,
-      maxZ: wall.maxZ,
-    });
-  }
-
-  // 2. Portico columns (6 classical shafts)
-  PORTICO_COLUMN_XS.forEach((cx, idx) => {
-    const r = EXTERIOR_DIMS.columnRadiusBottom + 0.08;
-    const cz = EXTERIOR_DIMS.porticoFrontZ - 0.65;
-    blockers.push({
-      id: `col:portico-${idx}`,
-      minX: cx - r,
-      maxX: cx + r,
-      minY: ELEVATIONS.groundFloorY,
-      maxY: ELEVATIONS.groundFloorY + EXTERIOR_DIMS.columnHeight,
-      minZ: cz - r,
-      maxZ: cz + r,
-    });
-  });
-
-  // 3. Interior Grand Hall mezzanine columns
-  INTERIOR_COLUMN_POSITIONS.forEach(([cx, cz], idx) => {
-    const r = 0.42;
-    blockers.push({
-      id: `col:grand-hall-${idx}`,
-      minX: cx - r,
-      maxX: cx + r,
-      minY: ELEVATIONS.groundFloorY,
-      maxY: ELEVATIONS.upperFloorY,
-      minZ: cz - r,
-      maxZ: cz + r,
-    });
-  });
-
-  // 4. Lower internal staircase body proxy (keeps camera above/outside solid marble risers)
-  blockers.push({
-    id: 'stair:lower-solid-core',
-    minX: -STAIRCASE_DIMS.lowerWidth / 2,
-    maxX: STAIRCASE_DIMS.lowerWidth / 2,
-    minY: ELEVATIONS.groundFloorY,
-    maxY: 2.35, // lower waist block leaving unobstructed eye-line view up the flight
-    minZ: STAIRCASE_DIMS.startZ - STAIRCASE_DIMS.lowerStepCount * STAIRCASE_DIMS.lowerTread,
-    maxZ: STAIRCASE_DIMS.startZ - 4 * STAIRCASE_DIMS.lowerTread,
-  });
-
-  // 5. Stair landing slabs
-  for (const landing of STAIR_LANDING_SLABS) {
-    blockers.push({
-      id: `landing:${landing.id}`,
-      minX: landing.minX,
-      maxX: landing.maxX,
-      minY: landing.minY,
-      maxY: landing.maxY,
-      minZ: landing.minZ,
-      maxZ: landing.maxZ,
-    });
-  }
-
-  // 6. Wing ceilings (so camera in First Gallery or Wings cannot poke through ceiling deck)
-  blockers.push({
-    id: 'ceiling:first-gallery',
-    minX: -12.35,
-    maxX: 12.35,
-    minY: ELEVATIONS.galleryCeilingY - 0.17,
-    maxY: ELEVATIONS.galleryCeilingY + 0.17,
-    minZ: -24.35,
-    maxZ: -7.65,
-  });
-  blockers.push({
-    id: 'ceiling:west-wing',
-    minX: -26.35,
-    maxX: -12.35,
-    minY: ELEVATIONS.galleryCeilingY - 0.17,
-    maxY: ELEVATIONS.galleryCeilingY + 0.17,
-    minZ: -8.35,
-    maxZ: 8.35,
-  });
-  blockers.push({
-    id: 'ceiling:east-wing',
-    minX: 12.35,
-    maxX: 26.35,
-    minY: ELEVATIONS.galleryCeilingY - 0.17,
-    maxY: ELEVATIONS.galleryCeilingY + 0.17,
-    minZ: -8.35,
-    maxZ: 8.35,
-  });
-
-  return Object.freeze(blockers);
-}
-
-export const MUSEUM_CAMERA_BLOCKERS: readonly Aabb3[] = buildCameraBlockers();
-
-function expandBox(box: Aabb3, margin: number): Aabb3 {
-  return {
-    id: box.id,
-    minX: box.minX - margin,
-    maxX: box.maxX + margin,
-    minY: box.minY - margin,
-    maxY: box.maxY + margin,
-    minZ: box.minZ - margin,
-    maxZ: box.maxZ + margin,
-  };
-}
-
-export function isPointBlocked(
-  p: Vec3Tuple,
-  blockers: readonly Aabb3[] = MUSEUM_CAMERA_BLOCKERS,
-  margin = 0.25
-): boolean {
+/** Clip a segment against the expanded half-spaces of solids, including a closed boundary at t=0. */
+export function segmentFirstHit(from: Vec3Tuple, to: Vec3Tuple, blockers = MUSEUM_CAMERA_BLOCKERS, margin = CAMERA_CLEARANCE): RayHitResult | null {
+  const delta = { x: to.x - from.x, y: to.y - from.y, z: to.z - from.z };
+  let first: RayHitResult | null = null;
   for (const box of blockers) {
-    const b = expandBox(box, margin);
-    if (
-      p.x >= b.minX &&
-      p.x <= b.maxX &&
-      p.y >= b.minY &&
-      p.y <= b.maxY &&
-      p.z >= b.minZ &&
-      p.z <= b.maxZ
-    ) {
-      return true;
-    }
-  }
-  return false;
-}
-
-/**
- * Exact slab-method ray vs AABB segment intersection over t in [0, 1].
- */
-export function segmentFirstHit(
-  from: Vec3Tuple,
-  to: Vec3Tuple,
-  blockers: readonly Aabb3[] = MUSEUM_CAMERA_BLOCKERS,
-  margin = 0.28
-): RayHitResult | null {
-  const dx = to.x - from.x;
-  const dy = to.y - from.y;
-  const dz = to.z - from.z;
-
-  let bestT = Infinity;
-  let bestId = '';
-  let bestNormal: Vec3Tuple = { x: 0, y: 0, z: 1 };
-
-  for (const rawBox of blockers) {
-    const b = expandBox(rawBox, margin);
-    let tMin = 0;
-    let tMax = 1;
-    let hitNormal: Vec3Tuple = { x: 0, y: 0, z: 1 };
-
-    const axes: Array<{
-      o: number;
-      d: number;
-      min: number;
-      max: number;
-      nx: number;
-      ny: number;
-      nz: number;
-    }> = [
-      { o: from.x, d: dx, min: b.minX, max: b.maxX, nx: 1, ny: 0, nz: 0 },
-      { o: from.y, d: dy, min: b.minY, max: b.maxY, nx: 0, ny: 1, nz: 0 },
-      { o: from.z, d: dz, min: b.minZ, max: b.maxZ, nx: 0, ny: 0, nz: 1 },
-    ];
-
-    let missed = false;
-    for (const axis of axes) {
-      if (Math.abs(axis.d) < 1e-8) {
-        if (axis.o < axis.min || axis.o > axis.max) {
-          missed = true;
-          break;
-        }
-        continue;
+    if (!withinBroadPhase(box, from, to, margin)) continue;
+    const planes = box.planes ?? boxPlanes(box);
+    let enter = 0;
+    let exit = 1;
+    let entryNormal = planes[0].normal;
+    let closest = planes[0];
+    let deepestFace = -Infinity;
+    for (const plane of planes) {
+      const start = signedDepth(from, plane, margin);
+      if (start > deepestFace) {
+        closest = plane;
+        deepestFace = start;
       }
-      const invD = 1 / axis.d;
-      let t1 = (axis.min - axis.o) * invD;
-      let t2 = (axis.max - axis.o) * invD;
-      let sign = -1;
-      if (t1 > t2) {
-        const tmp = t1;
-        t1 = t2;
-        t2 = tmp;
-        sign = 1;
-      }
-      if (t1 > tMin) {
-        tMin = t1;
-        hitNormal = { x: axis.nx * sign, y: axis.ny * sign, z: axis.nz * sign };
-      }
-      if (t2 < tMax) {
-        tMax = t2;
-      }
-      if (tMin > tMax) {
-        missed = true;
-        break;
+      const speed = dot(plane.normal, delta);
+      if (Math.abs(speed) <= EPSILON) {
+        if (start > EPSILON) { enter = Infinity; break; }
+      } else if (speed < 0) {
+        const t = -start / speed;
+        if (t > enter) { enter = t; entryNormal = plane.normal; }
+      } else {
+        exit = Math.min(exit, -start / speed);
       }
     }
-
-    if (!missed && tMin > 0 && tMin <= 1 && tMin < bestT) {
-      bestT = tMin;
-      bestId = rawBox.id;
-      bestNormal = hitNormal;
+    if (deepestFace <= EPSILON) {
+      const hit: RayHitResult = { t: 0, blockerId: box.id, normal: closest.normal,
+        origin: deepestFace < -EPSILON ? 'inside' : 'boundary', penetration: Math.max(0, -deepestFace) };
+      if (!first || first.t > 0 || hit.penetration > first.penetration) first = hit;
+    } else if (enter <= exit && (!first || enter < first.t)) {
+      first = { t: enter, blockerId: box.id, normal: entryNormal, origin: 'outside', penetration: 0 };
     }
   }
-
-  if (!Number.isFinite(bestT)) {
-    return null;
-  }
-  return { t: bestT, blockerId: bestId, normal: bestNormal };
+  return first;
 }
 
-/**
- * Returns the minimum safe camera floor height at world (x, z) so the lens
- * can never dip below exterior ground, portico terrace, or finished interior floors.
- */
-export function getCameraMinFloorY(x: number, z: number, clearance = 0.55): number {
-  const inMain = x >= -26.35 && x <= 26.35 && z >= -8.35 && z <= 8.35;
-  const inNorthCore = x >= -12.35 && x <= 12.35 && z >= -38.35 && z <= -8.35;
-  const inPortico = x >= -7.6 && x <= 7.6 && z >= 8.35 && z <= 11.4;
-  if (inMain || inNorthCore || inPortico) {
-    return ELEVATIONS.groundFloorY + clearance;
+/** The top surface below the given height. Elevated landings do not close the air below them. */
+export function getCameraMinFloorY(x: number, z: number, clearance = CAMERA_CLEARANCE, belowY = Infinity): number {
+  let y: number = LOWEST_GROUND;
+  for (const slab of [...FINISHED_FLOOR_SLABS, ...EXTERIOR_GROUND_SLABS, ...STAIR_LANDING_SLABS, ...INSPECTION_STAIRS, FORECOURT_WALKWAY]) {
+    if (x >= slab.minX && x <= slab.maxX && z >= slab.minZ && z <= slab.maxZ && slab.maxY <= belowY) {
+      y = Math.max(y, slab.maxY);
+    }
   }
-  if (Math.abs(x) <= 5.5 && z >= 11.4 && z <= 15.08) {
-    // Follow linear slope of exterior entrance steps
-    const ratio = (15.08 - z) / (15.08 - 11.4);
-    return ratio * ELEVATIONS.groundFloorY + clearance;
-  }
-  return ELEVATIONS.exteriorGroundY + clearance;
+  return y + clearance;
 }
 
-/**
- * Bounds OrbitControls panning target strictly inside the palace inspection volume.
- */
-export function clampCameraTarget(
-  target: Vec3Tuple,
-  bounds: CameraTargetBounds = CAMERA_TARGET_BOUNDS
-): Vec3Tuple {
+function boundedHeight(point: Vec3Tuple, margin: number): Vec3Tuple {
+  return { ...point, y: Math.max(LOWEST_GROUND + margin + SKIN, Math.min(46, point.y)) };
+}
+
+/** Nearest usable face exit among all overlapping pieces, with a bounded search at junctions. */
+function recoverPoint(point: Vec3Tuple, blockers: readonly InspectionSolid[], margin: number, bounds?: (point: Vec3Tuple) => Vec3Tuple): Vec3Tuple | null {
+  const bound = (candidate: Vec3Tuple) => bounds?.(boundedHeight(candidate, margin)) ?? boundedHeight(candidate, margin);
+  const initial = bound(point);
+  if (!isPointBlocked(initial, blockers, margin)) return initial;
+  const queue = [initial];
+  const visited = new Set<string>();
+  for (let attempts = 0; queue.length && attempts < 96; attempts++) {
+    queue.sort((a, b) => distance(initial, a) - distance(initial, b));
+    const current = queue.shift()!;
+    if (!isPointBlocked(current, blockers, margin)) return current;
+    for (const box of blockers) {
+      if (!withinBroadPhase(box, current, current, margin)) continue;
+      const faces = (box.planes ?? boxPlanes(box)).map((plane) => ({ plane, depth: signedDepth(current, plane, margin) }));
+      if (faces.some(({ depth }) => depth > EPSILON)) continue;
+      for (const { plane: { normal }, depth } of faces) {
+        const step = -depth + SKIN;
+        const next = bound({ x: current.x + normal.x * step, y: current.y + normal.y * step, z: current.z + normal.z * step });
+        const key = `${next.x.toFixed(4)}:${next.y.toFixed(4)}:${next.z.toFixed(4)}`;
+        if (!visited.has(key)) { visited.add(key); queue.push(next); }
+      }
+    }
+  }
+  return null;
+}
+
+export function constrainCameraPosition(from: Vec3Tuple, desired: Vec3Tuple, blockers = MUSEUM_CAMERA_BLOCKERS, margin = CAMERA_CLEARANCE): Vec3Tuple | null {
+  if (!isFiniteVec3(from) || !isFiniteVec3(desired)) return null;
+  const start = recoverPoint(from, blockers, margin);
+  if (!start) return null;
+  // Recover the embedded origin and stop; the caller can sweep again from this safe point.
+  if (distance(start, from) > EPSILON) return start;
+  const end = boundedHeight(desired, margin);
+  const length = distance(start, end);
+  if (length <= EPSILON) return start;
+  const hit = segmentFirstHit(start, end, blockers, margin);
+  const resolved = hit ? interpolate(start, end, Math.max(0, hit.t - SKIN / length)) : end;
+  return isPointBlocked(resolved, blockers, margin) ? start : resolved;
+}
+
+function boundTarget(point: Vec3Tuple): Vec3Tuple {
+  const bounds = CAMERA_TARGET_BOUNDS;
   return {
-    x: Math.min(bounds.maxX, Math.max(bounds.minX, target.x)),
-    y: Math.min(bounds.maxY, Math.max(bounds.minY, target.y)),
-    z: Math.min(bounds.maxZ, Math.max(bounds.minZ, target.z)),
+    x: Math.max(bounds.minX, Math.min(bounds.maxX, point.x)),
+    y: Math.max(bounds.minY, Math.min(bounds.maxY, point.y)),
+    z: Math.max(bounds.minZ, Math.min(bounds.maxZ, point.z)),
   };
 }
 
-/**
- * Enforces camera collision by raycasting from target -> desired position
- * and clamping against floors and solid walls/columns/ceilings.
- */
-export function constrainCameraPosition(
-  target: Vec3Tuple,
-  desiredPos: Vec3Tuple,
-  blockers: readonly Aabb3[] = MUSEUM_CAMERA_BLOCKERS,
-  margin = 0.34
-): Vec3Tuple {
-  const minFloorY = getCameraMinFloorY(desiredPos.x, desiredPos.z, 0.5);
-  let candidateY = Math.max(minFloorY, Math.min(46, desiredPos.y));
+export function isSafeCameraTarget(point: Vec3Tuple, blockers = MUSEUM_CAMERA_BLOCKERS): boolean {
+  return isFiniteVec3(point) && distance(boundTarget(point), point) <= EPSILON && !isPointBlocked(point, blockers, TARGET_CLEARANCE);
+}
 
-  // Keep camera strictly inside roof ceiling when target is inside single-height galleries
-  const inGrandHall = Math.abs(target.x) < 11.65 && target.z > -7.65 && target.z < 7.65;
-  const inNorthSalon = Math.abs(target.x) < 11.65 && target.z > -37.65 && target.z < -24.35;
-  if (inGrandHall || inNorthSalon) {
-    if (Math.abs(desiredPos.x) < 11.65 && desiredPos.z > -37.65 && desiredPos.z < 7.65) {
-      candidateY = Math.min(candidateY, ELEVATIONS.grandCeilingY - 0.65);
+/** The previous safe point and the collision sweep keep a pan in its connected inspection space. */
+export function clampCameraTarget(target: Vec3Tuple, previous = target, blockers = MUSEUM_CAMERA_BLOCKERS): Vec3Tuple | null {
+  if (!isFiniteVec3(target) || !isFiniteVec3(previous)) return null;
+  const origin = boundTarget(previous);
+  const start = recoverPoint(origin, blockers, TARGET_CLEARANCE, boundTarget);
+  if (!start || distance(start, origin) > EPSILON) return start;
+  const resolved = constrainCameraPosition(start, boundTarget(target), blockers, TARGET_CLEARANCE);
+  return resolved && isSafeCameraTarget(resolved, blockers) ? resolved : null;
+}
+
+export interface TransitionWaypoint { readonly position: Vec3Tuple; readonly target: Vec3Tuple }
+
+const h = GRAND_HALL_DIMS;
+const s = STAIRCASE_DIMS;
+const e = EXTERIOR_DIMS;
+const n = NORTH_SALON_DIMS;
+const f = FIRST_GALLERY_DIMS;
+const wingX = (WING_GALLERY_DIMS.eastMinX + WING_GALLERY_DIMS.eastMaxX) / 2;
+const wingRoofExitY = ELEVATIONS.galleryCeilingY + 1.2;
+/** Mid-corridor between the south facade and the portico column line. */
+const porticoCorridorZ = e.facadeFrontZ + 1.2;
+const INSPECTION_HUBS: readonly Vec3Tuple[] = [
+  { x: 0, y: 3.3, z: e.stairsStartZ + 2 }, { x: 0, y: 3.4, z: e.porticoFrontZ + 1 }, { x: 0, y: 3.4, z: 6.2 },
+  { x: 0, y: 3.4, z: 0 }, { x: 0, y: 3.4, z: -11 }, { x: 0, y: 3.4, z: -20.5 }, { x: 0, y: 3.5, z: -25.2 },
+  { x: 0, y: 4.3, z: s.startZ - 3 }, { x: 0, y: 4.6, z: s.midLandingMaxZ - 1 }, { x: 0, y: 7.5, z: s.midLandingMaxZ - 1 },
+  // The portico back corridor is sheltered behind the column line; hubs aligned with
+  // every gap between the front columns connect valid manual poses behind the columns
+  // (x ±3.15 and ±5.2 sit between neighbouring column shafts, 0 in the central bay).
+  ...[3.4, 6.5, 9.0].flatMap((y) => [-6, -5.2, -3.15, 0, 3.15, 5.2, 6].map((x) => ({ x, y, z: porticoCorridorZ }))),
+  ...[-1, 1].flatMap((side) => [
+    { x: side * (h.maxX - 2), y: 3.4, z: 0 }, { x: side * (h.maxX + 2), y: 3.4, z: 0 },
+    { x: side * 20, y: 3.4, z: 0 }, { x: side * 28, y: 3.4, z: 11 },
+    { x: side * 28, y: 3.4, z: -10 }, { x: side * 14, y: 3.4, z: -40 },
+    { x: side * wingX, y: wingRoofExitY, z: f.maxZ }, { x: side * wingX, y: wingRoofExitY, z: -10 },
+    { x: side * 28, y: ELEVATIONS.exteriorParapetY, z: -10 }, { x: side * 28, y: ELEVATIONS.exteriorParapetY, z: 11 },
+    { x: side * 13.8, y: 3.4, z: n.minZ - 0.82 },
+    { x: side * 8.2, y: 3.4, z: -25.7 }, { x: side * 8.2, y: 3.4, z: -34 },
+    { x: side * s.upperFlightCenterOffsetX, y: 7.45, z: -25.6 }, { x: side * s.upperFlightCenterOffsetX, y: 7.45, z: s.midLandingMaxZ - 1 },
+  ]),
+];
+
+/** Deterministic shortest route in the visibility graph, including tested links to the actual endpoints. */
+function findRoute(from: Vec3Tuple, to: Vec3Tuple, blockers: readonly InspectionSolid[], margin: number): Vec3Tuple[] | null {
+  if (isPointBlocked(from, blockers, margin) || isPointBlocked(to, blockers, margin)) return null;
+  if (!segmentFirstHit(from, to, blockers, margin)) return [to];
+  const nodes = [from, to, ...INSPECTION_HUBS.filter((point) => !isPointBlocked(point, blockers, margin))];
+  const costs = nodes.map(() => Infinity);
+  const parents = nodes.map(() => -1);
+  const remaining = new Set(nodes.map((_, index) => index));
+  costs[0] = 0;
+  while (remaining.size) {
+    let best = -1;
+    for (const index of remaining) if (costs[index] < (best < 0 ? Infinity : costs[best])) best = index;
+    if (best < 0) break;
+    if (best === 1) {
+      const path: Vec3Tuple[] = [];
+      for (let index = 1; index !== 0; index = parents[index]) path.push(nodes[index]);
+      return path.reverse();
+    }
+    remaining.delete(best);
+    for (const index of remaining) {
+      const cost = costs[best] + distance(nodes[best], nodes[index]);
+      if (cost >= costs[index] || segmentFirstHit(nodes[best], nodes[index], blockers, margin)) continue;
+      costs[index] = cost;
+      parents[index] = best;
     }
   }
-
-  const candidate: Vec3Tuple = {
-    x: desiredPos.x,
-    y: candidateY,
-    z: desiredPos.z,
-  };
-
-  const hit = segmentFirstHit(target, candidate, blockers, margin);
-  if (!hit) {
-    return candidate;
-  }
-
-  // Pull camera slightly in front of the nearest solid blocker along the ray
-  const safeT = Math.max(0.08, hit.t - 0.04);
-  const resolved: Vec3Tuple = {
-    x: target.x + (candidate.x - target.x) * safeT,
-    y: target.y + (candidate.y - target.y) * safeT,
-    z: target.z + (candidate.z - target.z) * safeT,
-  };
-  return {
-    ...resolved,
-    y: Math.max(getCameraMinFloorY(resolved.x, resolved.z, 0.45), resolved.y),
-  };
+  return null;
 }
 
-export interface TransitionWaypoint {
-  readonly position: Vec3Tuple;
-  readonly target: Vec3Tuple;
-}
-
-/**
- * Verified open architectural corridor hub nodes connecting Exterior <-> Grand Hall
- * <-> First Gallery <-> North Salon without ever clipping a wall, door jamb, or stair.
- */
-const CORRIDOR_HUBS: readonly Vec3Tuple[] = Object.freeze([
-  { x: 0, y: 5.2, z: 24.5 }, // 0: Exterior forecourt axis
-  { x: 0, y: 3.4, z: 12.6 }, // 1: Top of entrance stairs / portico axis
-  { x: 0, y: 3.4, z: 6.2 },  // 2: Inside main double doors
-  { x: 0, y: 3.6, z: -3.0 }, // 3: Grand Hall center axis
-  { x: 0, y: 3.4, z: -12.0 }, // 4: First Gallery south entry
-  { x: 0, y: 3.4, z: -20.5 }, // 5: First Gallery north approach
-  { x: 0, y: 3.8, z: -25.0 }, // 6: North Salon entry facing staircase
-]);
-
-function nearestHubIndex(p: Vec3Tuple): number {
-  let bestIdx = 0;
-  let bestDist = Infinity;
-  for (let i = 0; i < CORRIDOR_HUBS.length; i++) {
-    const h = CORRIDOR_HUBS[i];
-    const d = Math.hypot(p.x - h.x, p.y - h.y, p.z - h.z);
-    if (d < bestDist) {
-      bestDist = d;
-      bestIdx = i;
-    }
-  }
-  return bestIdx;
-}
-
-/**
- * Builds a guaranteed collision-free waypoint path between any two camera presets.
- * If the direct straight segment hits any solid architectural blocker, routes cleanly
- * along the open ceremonial corridor hubs through the main door and archways.
- */
+/** Plan lens and target independently, then combine their verified straight segments without cutting corners. */
 export function buildSafeTransitionPath(
-  fromPos: Vec3Tuple,
-  fromTarget: Vec3Tuple,
-  toPos: Vec3Tuple,
-  toTarget: Vec3Tuple,
-  blockers: readonly Aabb3[] = MUSEUM_CAMERA_BLOCKERS,
-  margin = 0.25
-): readonly TransitionWaypoint[] {
-  // Fast path: if direct segment is completely clear, go straight!
-  if (!segmentFirstHit(fromPos, toPos, blockers, margin)) {
-    return [{ position: toPos, target: toTarget }];
-  }
+  fromPos: Vec3Tuple, fromTarget: Vec3Tuple, toPos: Vec3Tuple, toTarget: Vec3Tuple,
+  blockers = MUSEUM_CAMERA_BLOCKERS, margin = CAMERA_CLEARANCE,
+): readonly TransitionWaypoint[] | null {
+  if (![fromPos, toPos].every((point) => isFiniteVec3(point) && distance(boundedHeight(point, margin), point) <= EPSILON) ||
+      ![fromTarget, toTarget].every((point) => isSafeCameraTarget(point, blockers))) return null;
+  const positions = findRoute(fromPos, toPos, blockers, margin);
+  const targets = findRoute(fromTarget, toTarget, blockers, TARGET_CLEARANCE);
+  if (!positions || !targets) return null;
 
-  const startIdx = nearestHubIndex(fromPos);
-  const endIdx = nearestHubIndex(toPos);
+  const distribute = (from: Vec3Tuple, points: Vec3Tuple[]) => {
+    let travelled = 0;
+    const lengths = points.map((point, i) => (travelled += distance(point, i === 0 ? from : points[i - 1])));
+    return lengths.map((length) => travelled > EPSILON ? length / travelled : 1);
+  };
+  const posTimes = distribute(fromPos, positions);
+  const targetTimes = distribute(fromTarget, targets);
+  const at = (time: number, from: Vec3Tuple, points: Vec3Tuple[], times: number[]) => {
+    const index = times.findIndex((end) => end >= time);
+    const start = times[index - 1] ?? 0;
+    return time === times[index] ? points[index] : interpolate(points[index - 1] ?? from, points[index], (time - start) / (times[index] - start));
+  };
+  let previous = { position: fromPos, target: fromTarget };
   const waypoints: TransitionWaypoint[] = [];
-
-  const step = startIdx <= endIdx ? 1 : -1;
-  const hubChain: Vec3Tuple[] = [];
-  for (let i = startIdx; ; i += step) {
-    hubChain.push(CORRIDOR_HUBS[i]);
-    if (i === endIdx) break;
+  for (const time of [...new Set([...posTimes, ...targetTimes])].sort((a, b) => a - b)) {
+    const point = { position: at(time, fromPos, positions, posTimes), target: at(time, fromTarget, targets, targetTimes) };
+    if (!isSafeCameraTarget(point.target, blockers) || segmentFirstHit(previous.position, point.position, blockers, margin) ||
+        segmentFirstHit(previous.target, point.target, blockers, TARGET_CLEARANCE)) return null;
+    waypoints.push(point);
+    previous = point;
   }
-
-  // Filter out hubs that would duplicate endpoints or create unnecessary detours
-  const totalSteps = hubChain.length + 1;
-  hubChain.forEach((hub, idx) => {
-    const prev = idx === 0 ? fromPos : hubChain[idx - 1];
-    if (Math.hypot(hub.x - prev.x, hub.y - prev.y, hub.z - prev.z) < 0.2) {
-      return;
-    }
-    const alpha = (idx + 1) / totalSteps;
-    const lookTarget: Vec3Tuple = {
-      x: fromTarget.x + (toTarget.x - fromTarget.x) * alpha,
-      y: fromTarget.y + (toTarget.y - fromTarget.y) * alpha,
-      z: fromTarget.z + (toTarget.z - fromTarget.z) * alpha,
-    };
-    waypoints.push({ position: hub, target: lookTarget });
-  });
-
-  waypoints.push({ position: toPos, target: toTarget });
   return waypoints;
 }

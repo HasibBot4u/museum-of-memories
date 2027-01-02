@@ -1,9 +1,9 @@
 import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { BalustradeRun } from '../components/DecorativeTrim';
+import { MID_LANDING_PIER_XS, MID_LANDING_PIER_Z, STAIR_RAILS, UPPER_LANDING_SUPPORT_Z } from '../layout/inspectionGeometry';
 import {
   ELEVATIONS,
-  NORTH_SALON_DIMS,
   STAIRCASE_DIMS,
 } from '../layout/museumDimensions';
 import {
@@ -36,17 +36,14 @@ interface InternalStaircaseProps {
 export function InternalStaircase({ materials }: InternalStaircaseProps) {
   const s = STAIRCASE_DIMS;
   const floorY = ELEVATIONS.groundFloorY;
-  const upperY = ELEVATIONS.upperFloorY;
   const lowerEndZ = s.startZ - s.lowerStepCount * s.lowerTread; // -31.84
-  const upperEndZ = lowerEndZ + s.upperStepCount * s.upperTread; // -26.72
-  const midLandingCenterZ = (s.midLandingMaxZ + s.midLandingMinZ) / 2;
 
   const lowerStairGeo = useMemo(
     () => createExtrudedStairGeometry(buildLowerStairProfile(), s.lowerWidth),
     [s.lowerWidth]
   );
   const upperStairGeo = useMemo(
-    () => createExtrudedStairGeometry(buildUpperStairProfile(0.28), s.upperFlightWidth),
+    () => createExtrudedStairGeometry(buildUpperStairProfile(), s.upperFlightWidth),
     [s.upperFlightWidth]
   );
 
@@ -116,17 +113,11 @@ export function InternalStaircase({ materials }: InternalStaircaseProps) {
       />
 
       {/* Sloped balustrades flanking lower central flight */}
+      {STAIR_RAILS.map(({ id, ...rail }) => <BalustradeRun key={id} {...rail} materials={materials} />)}
       {[-1, 1].map((side) => {
         const bx = side * (s.lowerWidth / 2 - 0.14);
         return (
           <group key={`lower-bal-${side}`}>
-            <BalustradeRun
-              start={[bx, floorY + s.riser, s.startZ - 0.16]}
-              end={[bx, s.midLandingY, lowerEndZ + 0.08]}
-              height={0.98}
-              spacing={0.44}
-              materials={materials}
-            />
             {/* Grounded bottom newel pedestal with brass orb finial */}
             <group position={[bx, floorY, s.startZ + 0.21]}>
               <mesh position={[0, 0.54, 0]} material={materials.stoneTrim} castShadow>
@@ -151,19 +142,19 @@ export function InternalStaircase({ materials }: InternalStaircaseProps) {
       </mesh>
 
       {/* Grounded square piers beneath mid-landing (top meets landing underside at y=3.64m) */}
-      {[-5.2, -2.6, 2.6, 5.2].map((px) => {
+      {MID_LANDING_PIER_XS.map((px) => {
         const pierH = STAIR_LANDING_SLABS[0].minY - floorY - 0.18;
         return (
           <group key={px}>
             <mesh
-              position={[px, floorY + 0.09, midLandingCenterZ - 1.2]}
+              position={[px, floorY + 0.09, MID_LANDING_PIER_Z]}
               material={materials.stoneTrim}
               receiveShadow
             >
               <boxGeometry args={[0.92, 0.18, 0.92]} />
             </mesh>
             <mesh
-              position={[px, floorY + 0.18 + pierH / 2, midLandingCenterZ - 1.2]}
+              position={[px, floorY + 0.18 + pierH / 2, MID_LANDING_PIER_Z]}
               material={materials.warmStone}
               receiveShadow
             >
@@ -173,27 +164,9 @@ export function InternalStaircase({ materials }: InternalStaircaseProps) {
         );
       })}
 
-      {/* Mid-landing safety balustrades flanking lower flight arrival */}
-      {[-1, 1].map((side) => (
-        <BalustradeRun
-          key={`mid-front-${side}`}
-          start={[side * 2.25, s.midLandingY, s.midLandingMaxZ - 0.14]}
-          end={[
-            side * (s.upperFlightCenterOffsetX - s.upperFlightWidth / 2 - 0.08),
-            s.midLandingY,
-            s.midLandingMaxZ - 0.14,
-          ]}
-          height={0.98}
-          spacing={0.42}
-          materials={materials}
-        />
-      ))}
-
       {/* 3. Twin Unified Extruded Upper Return Flights */}
       {[-1, 1].map((side) => {
         const fx = side * s.upperFlightCenterOffsetX;
-        const innerEdgeX = side * (s.upperFlightCenterOffsetX - s.upperFlightWidth / 2 + 0.12);
-        const outerEdgeX = side * (s.upperFlightCenterOffsetX + s.upperFlightWidth / 2 - 0.12);
         const landing = side === -1 ? upperWestLanding : upperEastLanding;
         const landingSlab = side === -1 ? STAIR_LANDING_SLABS[1] : STAIR_LANDING_SLABS[2];
         const cornerPierH = STAIR_LANDING_SLABS[0].minY - floorY - 0.18;
@@ -226,22 +199,6 @@ export function InternalStaircase({ materials }: InternalStaircaseProps) {
               <boxGeometry args={[0.68, cornerPierH, 0.68]} />
             </mesh>
 
-            {/* Inner & outer sloped balustrades */}
-            <BalustradeRun
-              start={[innerEdgeX, s.midLandingY + s.riser, lowerEndZ + 0.1]}
-              end={[innerEdgeX, upperY, upperEndZ - 0.1]}
-              height={0.98}
-              spacing={0.44}
-              materials={materials}
-            />
-            <BalustradeRun
-              start={[outerEdgeX, s.midLandingY + s.riser, lowerEndZ + 0.1]}
-              end={[outerEdgeX, upperY, upperEndZ - 0.1]}
-              height={0.98}
-              spacing={0.44}
-              materials={materials}
-            />
-
             {/* Upper mezzanine landing deck meeting upper flight step 16 flush at z = -26.72 */}
             <mesh
               position={landing.position}
@@ -251,25 +208,16 @@ export function InternalStaircase({ materials }: InternalStaircaseProps) {
               <boxGeometry args={landing.size} />
             </mesh>
 
-            {/* Mezzanine balustrade seated ON the landing slab (z = -26.58, clear of stair arrival) */}
-            <BalustradeRun
-              start={[side * 6.95, upperY, upperEndZ + 0.14]}
-              end={[side * (NORTH_SALON_DIMS.maxX - 0.6), upperY, upperEndZ + 0.14]}
-              height={1.0}
-              spacing={0.48}
-              materials={materials}
-            />
-
             {/* Grounded support column beneath outer upper landing edge */}
             <mesh
-              position={[side * 9.6, floorY + 0.09, -26.25]}
+              position={[side * 9.6, floorY + 0.09, UPPER_LANDING_SUPPORT_Z]}
               material={materials.stoneTrim}
               receiveShadow
             >
               <boxGeometry args={[0.72, 0.18, 0.72]} />
             </mesh>
             <mesh
-              position={[side * 9.6, floorY + 0.18 + colH / 2, -26.25]}
+              position={[side * 9.6, floorY + 0.18 + colH / 2, UPPER_LANDING_SUPPORT_Z]}
               material={materials.stoneTrim}
               receiveShadow
             >

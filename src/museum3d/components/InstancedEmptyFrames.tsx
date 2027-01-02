@@ -14,7 +14,7 @@ interface InstancedEmptyFramesProps {
  * archival empty frames with dark walnut outer molding, antique-gold inner
  * fillet, and neutral blank linen inset — strictly zero fake photos or icons.
  *
- * Uses 3 InstancedMeshes to keep draw calls minimal for mobile GPUs.
+ * Uses 4 InstancedMeshes including the small unlabelled plaque.
  */
 export function InstancedEmptyFrames({
   slots,
