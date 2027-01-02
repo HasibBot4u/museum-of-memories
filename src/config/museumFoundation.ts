@@ -47,7 +47,7 @@ export const GROUND_FLOOR_ID: GroundFloorId = 'floor-ground' as GroundFloorId;
 export const PROJECT_META = {
   title: 'The Museum of Memories',
   phaseLabel: 'Phase 1',
-  statusLabel: 'Foundation in progress',
+  statusLabel: 'Foundation verified',
   shortDescription:
     'A mobile-first, interactive 3D museum website planned to preserve shared photos and videos across fixed gallery floors.',
 } as const;
@@ -192,11 +192,19 @@ const FRIEND_FLOOR_ID_PATTERN = /^floor-friend-(?=.*[a-z])[a-z0-9](?:[a-z0-9-]{6
 const FRIEND_ID_PATTERN = /^friend-(?=.*[a-z])[a-z0-9](?:[a-z0-9-]{6,62}[a-z0-9])$/;
 const SLOT_ID_PARSE_PATTERN = /^([a-z0-9-]+)::slot-(\d{3})$/;
 
-function assertValidOpaqueFriendToken(token: string): void {
-  if (!FRIEND_OPAQUE_TOKEN_PATTERN.test(token)) {
+function assertValidOpaqueFriendToken(token: unknown): asserts token is string {
+  if (typeof token !== 'string' || !FRIEND_OPAQUE_TOKEN_PATTERN.test(token)) {
     throw new RangeError(
       'Friend floor opaque token must be 8–64 lowercase alphanumeric/hyphen characters and include at least one letter (ordinal indices are not allowed).'
     );
+  }
+}
+
+/** UUID hex output can theoretically contain no letters, so regenerate until it satisfies the same validator. */
+function generateOpaqueFriendToken(): string {
+  for (;;) {
+    const generated = globalThis.crypto.randomUUID().toLowerCase().replaceAll('-', '');
+    if (FRIEND_OPAQUE_TOKEN_PATTERN.test(generated)) return generated;
   }
 }
 
@@ -211,8 +219,7 @@ export function createGroundFloorId(): GroundFloorId {
  */
 export function createFriendFloorId(opaqueToken?: string): FriendFloorId {
   if (opaqueToken === undefined) {
-    const generated = globalThis.crypto.randomUUID().toLowerCase().replaceAll('-', '');
-    return `floor-friend-${generated}` as FriendFloorId;
+    return `floor-friend-${generateOpaqueFriendToken()}` as FriendFloorId;
   }
 
   assertValidOpaqueFriendToken(opaqueToken);
@@ -221,27 +228,26 @@ export function createFriendFloorId(opaqueToken?: string): FriendFloorId {
 
 export function createFriendId(opaqueToken?: string): FriendId {
   if (opaqueToken === undefined) {
-    const generated = globalThis.crypto.randomUUID().toLowerCase().replaceAll('-', '');
-    return `friend-${generated}` as FriendId;
+    return `friend-${generateOpaqueFriendToken()}` as FriendId;
   }
 
   assertValidOpaqueFriendToken(opaqueToken);
   return `friend-${opaqueToken}` as FriendId;
 }
 
-export function isValidFriendId(value: string): value is FriendId {
-  return FRIEND_ID_PATTERN.test(value);
+export function isValidFriendId(value: unknown): value is FriendId {
+  return typeof value === 'string' && FRIEND_ID_PATTERN.test(value);
 }
 
-export function isValidGroundFloorId(value: string): value is GroundFloorId {
+export function isValidGroundFloorId(value: unknown): value is GroundFloorId {
   return value === GROUND_FLOOR_ID;
 }
 
-export function isValidFriendFloorId(value: string): value is FriendFloorId {
-  return FRIEND_FLOOR_ID_PATTERN.test(value);
+export function isValidFriendFloorId(value: unknown): value is FriendFloorId {
+  return typeof value === 'string' && FRIEND_FLOOR_ID_PATTERN.test(value);
 }
 
-export function isValidFloorId(value: string): value is FloorId {
+export function isValidFloorId(value: unknown): value is FloorId {
   return isValidGroundFloorId(value) || isValidFriendFloorId(value);
 }
 
@@ -253,9 +259,9 @@ export function getFloorKindFromId(floorId: FloorId): FloorKind {
 }
 
 export function getFixedSlotCountForFloor(kind: FloorKind): number {
-  return kind === 'group-ground'
-    ? V1_STRUCTURE.groundFloorSlotCount
-    : V1_STRUCTURE.friendFloorSlotCount;
+  if (kind === 'group-ground') return V1_STRUCTURE.groundFloorSlotCount;
+  if (kind === 'friend') return V1_STRUCTURE.friendFloorSlotCount;
+  throw new RangeError(`Invalid floor kind: ${String(kind)}`);
 }
 
 function assertValidGroundDisplayOrder(displayOrder: unknown): asserts displayOrder is 0 {
@@ -265,8 +271,8 @@ function assertValidGroundDisplayOrder(displayOrder: unknown): asserts displayOr
 }
 
 function assertValidFriendDisplayOrder(displayOrder: unknown): asserts displayOrder is number {
-  if (typeof displayOrder !== 'number' || !Number.isInteger(displayOrder) || displayOrder < 1) {
-    throw new RangeError('Friend floor displayOrder must be a positive integer.');
+  if (typeof displayOrder !== 'number' || !Number.isSafeInteger(displayOrder) || displayOrder < 1) {
+    throw new RangeError('Friend floor displayOrder must be a positive integer within the safe integer range.');
   }
 }
 
@@ -293,7 +299,7 @@ export function assertValidFloorIdentityRecord(
     if (!isValidGroundFloorId(floorId)) {
       throw new RangeError('Ground floor kind must use floor-ground as its FloorId.');
     }
-    if (Object.prototype.hasOwnProperty.call(candidate, 'friendId')) {
+    if ('friendId' in candidate) {
       throw new TypeError('Ground floor record must not contain a friendId property.');
     }
     assertValidGroundDisplayOrder(displayOrder);
@@ -327,10 +333,16 @@ export function isValidFloorIdentityRecord(value: unknown): value is FloorIdenti
   }
 }
 
+/** Reordering can widen a literal displayOrder; identity and extension fields stay intact. */
+export type ReorderedFloorIdentity<T extends FloorIdentityRecord> =
+  T extends GroundFloorIdentityRecord
+    ? T
+    : Omit<T, 'displayOrder'> & { readonly displayOrder: number };
+
 export function reorderFloorDisplay<T extends FloorIdentityRecord>(
   floor: T,
   nextDisplayOrder: number
-): T {
+): ReorderedFloorIdentity<T> {
   assertValidFloorIdentityRecord(floor);
 
   if (floor.kind === 'group-ground') {
@@ -345,7 +357,7 @@ export function reorderFloorDisplay<T extends FloorIdentityRecord>(
       floorId: floor.floorId,
       kind: 'group-ground',
       displayOrder: 0,
-    } as T;
+    } as ReorderedFloorIdentity<T>;
   }
 
   assertValidFriendDisplayOrder(nextDisplayOrder);
@@ -357,13 +369,14 @@ export function reorderFloorDisplay<T extends FloorIdentityRecord>(
     kind: 'friend',
     friendId: floor.friendId,
     displayOrder: nextDisplayOrder,
-  } as T;
+  } as ReorderedFloorIdentity<T>;
 }
 
 export function buildFloorSlotIds(floorId: FloorId, kind: FloorKind): readonly SlotId[] {
   if (!isValidFloorId(floorId)) {
-    throw new Error(`Invalid floor ID: ${floorId}`);
+    throw new Error(`Invalid floor ID: ${String(floorId)}`);
   }
+  const slotCount = getFixedSlotCountForFloor(kind);
   if (kind === 'group-ground' && floorId !== GROUND_FLOOR_ID) {
     throw new Error('Ground floor kind must use floor-ground as its FloorId.');
   }
@@ -371,7 +384,6 @@ export function buildFloorSlotIds(floorId: FloorId, kind: FloorKind): readonly S
     throw new Error('Friend floor kind cannot use floor-ground as its FloorId.');
   }
 
-  const slotCount = getFixedSlotCountForFloor(kind);
   return Array.from({ length: slotCount }, (_, zeroBasedIndex) => {
     const slotNumber = String(zeroBasedIndex + 1).padStart(3, '0');
     return `${floorId}::slot-${slotNumber}` as SlotId;
@@ -382,7 +394,10 @@ export function buildFloorSlotIds(floorId: FloorId, kind: FloorKind): readonly S
  * Validates both the SlotId syntax, its embedded FloorId, and the locked V1
  * numeric capacity range (001–100 for Ground Floor, 001–020 for Friend Floors).
  */
-export function isValidSlotId(value: string, expectedKind?: FloorKind): value is SlotId {
+export function isValidSlotId(value: unknown, expectedKind?: FloorKind): value is SlotId {
+  if (typeof value !== 'string') {
+    return false;
+  }
   const match = SLOT_ID_PARSE_PATTERN.exec(value);
   if (!match) {
     return false;

@@ -99,10 +99,20 @@ export function buildUpperStairTreads(): readonly StairTreadSpec[] {
 
 /**
  * Closed 2D (z, y) side profile for a single unified extruded upper return carriage.
- * Replaces the oversized 0.42m overlapping blocks with a continuous structural waist
- * whose top forms exact risers/treads and whose soffit parallels the stair slope.
+ * Replaces the oversized overlapping step blocks with a continuous structural waist
+ * whose top forms exact risers/treads. The soffit is one straight tapered line
+ * ({@link upperStairSoffitY}) that joins the mid-landing underside to the upper
+ * landing underside exactly; because the two landing thicknesses differ (0.36 vs
+ * 0.38m), it is deliberately not assumed to be parallel to the tread slope.
  */
-export function buildUpperStairProfile(waistThickness = 0.28): readonly Point2D[] {
+export function upperStairSoffitY(z: number): number {
+  const s = STAIRCASE_DIMS;
+  const start = s.midLandingY - s.midLandingThickness;
+  const end = ELEVATIONS.upperFloorY - s.upperLandingThickness;
+  return start + (end - start) * (z - s.midLandingMaxZ) / (s.upperStepCount * s.upperTread);
+}
+
+export function buildUpperStairProfile(): readonly Point2D[] {
   const treads = buildUpperStairTreads();
   const first = treads[0];
   const last = treads[treads.length - 1];
@@ -111,11 +121,44 @@ export function buildUpperStairProfile(waistThickness = 0.28): readonly Point2D[
     points.push({ z: t.frontZ, y: t.topY });
     points.push({ z: t.backZ, y: t.topY });
   }
-  // Drop straight down flush with upper mezzanine landing soffit (thickness 0.38m)
-  points.push({ z: last.backZ, y: last.topY - 0.38 });
-  // Run clean sloped soffit back to meet mid-landing underside flush
-  points.push({ z: first.frontZ, y: first.bottomY - waistThickness });
+  // Tapered carriage: the single straight soffit joins both landing undersides.
+  points.push({ z: last.backZ, y: upperStairSoffitY(last.backZ) });
+  points.push({ z: first.frontZ, y: upperStairSoffitY(first.frontZ) });
   return points;
+}
+
+/** Reject invalid inputs before passing a closed polygon to Three's triangulator. */
+export function assertSimpleStairProfile(profile: readonly Point2D[]): void {
+  const epsilon = 1e-8;
+  if (profile.length < 3) throw new RangeError('Stair profile needs at least three vertices.');
+  if (profile.some(({ z, y }) => !Number.isFinite(z) || !Number.isFinite(y))) {
+    throw new RangeError('Stair profile vertices must be finite.');
+  }
+  const cross = (a: Point2D, b: Point2D, c: Point2D) => (b.z - a.z) * (c.y - a.y) - (b.y - a.y) * (c.z - a.z);
+  const overlaps = (a: number, b: number, c: number, d: number) =>
+    Math.max(Math.min(a, b), Math.min(c, d)) <= Math.min(Math.max(a, b), Math.max(c, d)) + epsilon;
+  let area = 0;
+  for (let i = 0; i < profile.length; i++) {
+    const a = profile[i];
+    const b = profile[(i + 1) % profile.length];
+    const c = profile[(i + 2) % profile.length];
+    if (Math.hypot(b.z - a.z, b.y - a.y) <= epsilon) throw new RangeError('Stair profile has a zero-length edge.');
+    if (Math.abs(cross(a, b, c)) <= epsilon && (a.z - b.z) * (c.z - b.z) + (a.y - b.y) * (c.y - b.y) > 0) {
+      throw new RangeError('Stair profile doubles back on itself.');
+    }
+    area += cross(profile[0], a, b);
+    for (let j = i + 2; j < profile.length; j++) {
+      if (i === 0 && j === profile.length - 1) continue;
+      const d = profile[j];
+      const e = profile[(j + 1) % profile.length];
+      if (overlaps(a.z, b.z, d.z, e.z) && overlaps(a.y, b.y, d.y, e.y) &&
+          cross(a, b, d) * cross(a, b, e) <= epsilon ** 2 &&
+          cross(d, e, a) * cross(d, e, b) <= epsilon ** 2) {
+        throw new RangeError('Stair profile self-intersects.');
+      }
+    }
+  }
+  if (!Number.isFinite(area) || Math.abs(area) <= epsilon) throw new RangeError('Stair profile has invalid area.');
 }
 
 /**
@@ -132,17 +175,10 @@ export function createExtrudedStairGeometry(
   profile: readonly Point2D[],
   width: number
 ): THREE.ExtrudeGeometry {
-  if (profile.length < 3) {
-    throw new Error('Stair profile requires at least 3 vertices.');
-  }
   if (!Number.isFinite(width) || width <= 0) {
     throw new RangeError(`Stair width must be a positive finite number, got ${width}.`);
   }
-  for (const pt of profile) {
-    if (!Number.isFinite(pt.z) || !Number.isFinite(pt.y)) {
-      throw new RangeError('Stair profile vertices must be finite.');
-    }
-  }
+  assertSimpleStairProfile(profile);
 
   const shape = new THREE.Shape();
   shape.moveTo(-profile[0].z, profile[0].y);
@@ -158,6 +194,33 @@ export function createExtrudedStairGeometry(
   });
   geo.translate(0, 0, -width / 2);
   geo.rotateY(Math.PI / 2);
+
+  // Earcut can connect collinear stair corners across the side caps. Discard precision-scale
+  // slivers before normal generation; the risers/treads themselves have positive area.
+  const positions = geo.getAttribute('position');
+  const a = new THREE.Vector3();
+  const b = new THREE.Vector3();
+  const c = new THREE.Vector3();
+  const kept: number[] = [];
+  const groups = geo.groups.slice();
+  geo.clearGroups();
+  for (const group of groups) {
+    const start = kept.length;
+    for (let i = group.start; i < group.start + group.count; i += 3) {
+      a.fromBufferAttribute(positions, i);
+      b.fromBufferAttribute(positions, i + 1).sub(a);
+      c.fromBufferAttribute(positions, i + 2).sub(a);
+      if (b.cross(c).lengthSq() > 1e-12) kept.push(i, i + 1, i + 2);
+    }
+    geo.addGroup(start, kept.length - start, group.materialIndex);
+  }
+  for (const name of ['position', 'uv'] as const) {
+    const attribute = geo.getAttribute(name);
+    const values = kept.flatMap((i) => name === 'position'
+      ? [attribute.getX(i), attribute.getY(i), attribute.getZ(i)] : [attribute.getX(i), attribute.getY(i)]);
+    geo.setAttribute(name, new THREE.Float32BufferAttribute(values, attribute.itemSize));
+  }
+  geo.deleteAttribute('normal');
 
   // Normalize ExtrudeGeometry world-meter UVs so marble veining matches floor slab scale
   const uv = geo.getAttribute('uv');
@@ -190,6 +253,7 @@ export function verifyStairTreadContinuity(
 
   for (let i = 0; i < treads.length; i++) {
     const t = treads[i];
+    if (t.index !== i) return { valid: false, reason: `Unexpected index at step ${i}.` };
     if (!Number.isFinite(t.frontZ) || !Number.isFinite(t.backZ) || !Number.isFinite(t.topY) || !Number.isFinite(t.bottomY)) {
       return { valid: false, reason: `Non-finite dimension at step ${i}.` };
     }
@@ -200,6 +264,11 @@ export function verifyStairTreadContinuity(
       return { valid: false, reason: `Non-positive riser height at step ${i}.` };
     }
     if (i > 0) {
+      const first = treads[0];
+      if (Math.abs((t.topY - t.bottomY) - (first.topY - first.bottomY)) > eps ||
+          Math.abs((t.backZ - t.frontZ) - (first.backZ - first.frontZ)) > eps) {
+        return { valid: false, reason: `Inconsistent tread depth or riser height at step ${i}.` };
+      }
       const prev = treads[i - 1];
       if (Math.abs(t.frontZ - prev.backZ) > eps) {
         return { valid: false, reason: `Tread gap/overlap between step ${i - 1} and ${i}.` };

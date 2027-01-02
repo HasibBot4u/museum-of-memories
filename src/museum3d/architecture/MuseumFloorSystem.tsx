@@ -6,6 +6,7 @@ import {
   FOUNDATION_PODIUM_SLABS,
   WALL_SEGMENTS,
 } from '../layout/museumStructure';
+import { FORECOURT_WALKWAY } from '../layout/inspectionGeometry';
 import type { MuseumMaterialSet } from '../materials/museumMaterials';
 
 interface MuseumFloorSystemProps {
@@ -23,6 +24,7 @@ interface MuseumFloorSystemProps {
 export function MuseumFloorSystem({ materials }: MuseumFloorSystemProps) {
   const runnerLen = FLOOR_RUNNER_SPEC.maxZ - FLOOR_RUNNER_SPEC.minZ;
   const runnerCenterZ = (FLOOR_RUNNER_SPEC.maxZ + FLOOR_RUNNER_SPEC.minZ) / 2;
+  const walkway = aabbCenterAndSize(FORECOURT_WALKWAY);
 
   return (
     <group name="museum-structural-envelope">
@@ -44,12 +46,12 @@ export function MuseumFloorSystem({ materials }: MuseumFloorSystemProps) {
 
       {/* Central stone approach walkway slab flush on forecourt (y: 0.00..0.025m) */}
       <mesh
-        name="forecourt-walkway-runner"
-        position={[0, 0.0125, 24.29]}
+        name={FORECOURT_WALKWAY.id}
+        position={walkway.position}
         material={materials.lightMarble}
         receiveShadow
       >
-        <boxGeometry args={[10.8, 0.025, 18.42]} />
+        <boxGeometry args={walkway.size} />
       </mesh>
 
       {/* 2. Structural foundation podiums (maxY = 0.96m, zero z-fighting with y=1.20m floor!) */}

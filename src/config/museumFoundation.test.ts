@@ -138,6 +138,14 @@ test('enforces compile-time separation between GroundFloorId, FriendFloorId, and
     friendId,
   };
 
+  // @ts-expect-error exactOptionalPropertyTypes forbids an explicit undefined friendId
+  const invalidGroundWithUndefinedFriendId: GroundFloorIdentityRecord = {
+    floorId: groundId,
+    kind: 'group-ground',
+    displayOrder: 0,
+    friendId: undefined,
+  };
+
   const invalidGroundNonZeroOrder: GroundFloorIdentityRecord = {
     floorId: groundId,
     kind: 'group-ground',
@@ -160,6 +168,7 @@ test('enforces compile-time separation between GroundFloorId, FriendFloorId, and
   assert.equal(isValidFloorIdentityRecord(invalidFriendOnGroundRecord), false);
   assert.equal(isValidFloorIdentityRecord(invalidFriendMissingFriendId), false);
   assert.equal(isValidFloorIdentityRecord(invalidGroundWithFriendId), false);
+  assert.equal(isValidFloorIdentityRecord(invalidGroundWithUndefinedFriendId), false);
   assert.equal(isValidFloorIdentityRecord(invalidGroundNonZeroOrder), false);
   assert.equal(isValidFloorIdentityRecord(invalidBroadOnFriendRecord), true);
 });
@@ -220,6 +229,69 @@ test('reorders Friend Floors cleanly while preserving FloorId, FriendId, SlotIds
   assert.throws(() => reorderFloorDisplay(originalFloor, 1.5), RangeError);
   assert.throws(() => reorderFloorDisplay(originalFloor, Number.NaN), RangeError);
   assert.throws(() => reorderFloorDisplay(originalFloor, Number.POSITIVE_INFINITY), RangeError);
+  assert.throws(() => reorderFloorDisplay(originalFloor, Number.MAX_SAFE_INTEGER + 1), RangeError);
+});
+
+test('domain guards reject non-string and invalid-kind runtime inputs instead of coercing them', () => {
+  const boxedFriendId = new String('friend-f9e8d7c6');
+  const boxedFriendFloorId = new String('floor-friend-a1b2c3d4');
+  const boxedSlotId = new String('floor-ground::slot-001');
+  const boxedToken = new String('a1b2c3d4');
+
+  assert.equal(isValidFriendId(boxedFriendId), false);
+  assert.equal(isValidFriendFloorId(boxedFriendFloorId), false);
+  assert.equal(isValidFloorId(boxedFriendFloorId), false);
+  assert.equal(isValidSlotId(boxedSlotId), false);
+  assert.throws(() => createFriendFloorId(boxedToken as unknown as string), RangeError);
+  assert.throws(() => createFriendId(boxedToken as unknown as string), RangeError);
+
+  assert.throws(() => getFixedSlotCountForFloor('gallery-other' as never), RangeError);
+  assert.throws(() => buildFloorSlotIds(GROUND_FLOOR_ID, 'gallery-other' as never), RangeError);
+  assert.throws(() => buildFloorSlotIds(createFriendFloorId('a1b2c3d4'), 'gallery-other' as never), RangeError);
+  assert.equal(isValidSlotId('floor-ground::slot-001', 'gallery-other' as never), false);
+
+  const inheritedGround = Object.assign(Object.create({ friendId: createFriendId('f9e8d7c6') }), {
+    floorId: GROUND_FLOOR_ID,
+    kind: 'group-ground',
+    displayOrder: 0,
+  });
+  assert.equal(isValidFloorIdentityRecord(inheritedGround), false);
+});
+
+test('generated Friend tokens skip UUIDs without a letter, and reordering widens literal displayOrder', () => {
+  const originalCrypto = Object.getOwnPropertyDescriptor(globalThis, 'crypto');
+  let calls = 0;
+  Object.defineProperty(globalThis, 'crypto', {
+    configurable: true,
+    value: {
+      randomUUID: () => {
+        calls++;
+        return calls === 1 ? '00000000-0000-4000-8000-000000000000' : '12345678-90ab-4cde-8f01-23456789abcd';
+      },
+    },
+  });
+  try {
+    const generated = createFriendFloorId();
+    assert.equal(calls, 2);
+    assert.equal(generated, 'floor-friend-1234567890ab4cde8f0123456789abcd');
+    assert.equal(isValidFriendFloorId(generated), true);
+  } finally {
+    if (originalCrypto) Object.defineProperty(globalThis, 'crypto', originalCrypto);
+  }
+
+  const narrowFloor = {
+    floorId: createFriendFloorId('a1b2c3d4'),
+    kind: 'friend' as const,
+    displayOrder: 1 as const,
+    friendId: createFriendId('f9e8d7c6'),
+    wingLabel: 'North Wing',
+  };
+  const reordered = reorderFloorDisplay(narrowFloor, 2);
+  assert.equal(reordered.displayOrder, 2);
+  assert.equal(reordered.wingLabel, 'North Wing');
+  // @ts-expect-error reordering must not claim the old literal displayOrder type is preserved
+  const staleLiteralOrder: 1 = reordered.displayOrder;
+  assert.equal(staleLiteralOrder, 2);
 });
 
 test('reorderFloorDisplay preserves additional properties on extended records without mutation', () => {

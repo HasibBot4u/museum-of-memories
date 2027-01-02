@@ -1,12 +1,12 @@
 import { useEffect, useMemo } from 'react';
 import * as THREE from 'three';
-import { PORTICO_COLUMN_XS } from '../camera/cameraCollision';
+import { CENTRAL_ROOF_STRUCTURE, PORTICO_COLUMN_XS, PORTICO_PEDIMENT, PORTICO_STRUCTURE, TOPIARY_PLANTER_POSITIONS } from '../layout/inspectionGeometry';
+import { aabbCenterAndSize } from '../layout/museumStructure';
 import { ArchitecturalColumn } from '../components/ArchitecturalColumn';
 import { BalustradeRun } from '../components/DecorativeTrim';
 import {
   ELEVATIONS,
   EXTERIOR_DIMS,
-  GRAND_HALL_DIMS,
   WALL_THICKNESS,
 } from '../layout/museumDimensions';
 import type { MuseumMaterialSet } from '../materials/museumMaterials';
@@ -140,7 +140,6 @@ export function MuseumExterior({ materials }: MuseumExteriorProps) {
   const {
     facadeFrontZ,
     porticoWidth,
-    porticoDepth,
     porticoFrontZ,
     columnHeight,
     columnRadiusBottom,
@@ -148,29 +147,29 @@ export function MuseumExterior({ materials }: MuseumExteriorProps) {
   } = EXTERIOR_DIMS;
 
   const floorY = ELEVATIONS.groundFloorY;
-  const porticoBaseZ = facadeFrontZ + porticoDepth / 2;
+  const [entablature, cornice] = PORTICO_STRUCTURE.map(aabbCenterAndSize);
+  const [centralCornice, centralRoof, lantern, glazing] = CENTRAL_ROOF_STRUCTURE.map(aabbCenterAndSize);
 
   const unitBoxGeo = useMemo(() => new THREE.BoxGeometry(1, 1, 1), []);
 
   const pedimentGeo = useMemo(() => {
+    const { halfWidth, height, depth, bevelThickness, bevelSize } = PORTICO_PEDIMENT;
     const shape = new THREE.Shape();
-    const halfW = porticoWidth / 2 + 0.55;
-    const peakH = 2.95;
-    shape.moveTo(-halfW, 0);
-    shape.lineTo(halfW, 0);
-    shape.lineTo(0, peakH);
+    shape.moveTo(-halfWidth, 0);
+    shape.lineTo(halfWidth, 0);
+    shape.lineTo(0, height);
     shape.closePath();
 
     const geo = new THREE.ExtrudeGeometry(shape, {
-      depth: porticoDepth + 0.55,
+      depth,
       bevelEnabled: true,
-      bevelThickness: 0.08,
-      bevelSize: 0.06,
+      bevelThickness,
+      bevelSize,
       bevelSegments: 2,
     });
-    geo.translate(0, 0, -(porticoDepth + 0.55) / 2);
+    geo.translate(0, 0, -depth / 2);
     return geo;
-  }, [porticoWidth, porticoDepth]);
+  }, []);
 
   const pedimentInlayGeo = useMemo(() => {
     const shape = new THREE.Shape();
@@ -194,10 +193,7 @@ export function MuseumExterior({ materials }: MuseumExteriorProps) {
   return (
     <group name="museum-exterior">
       {/* Framing topiary planters flanking the forecourt axis */}
-      <TopiaryPlanter position={[-6.8, 0, 16.5]} materials={materials} unitBoxGeo={unitBoxGeo} />
-      <TopiaryPlanter position={[6.8, 0, 16.5]} materials={materials} unitBoxGeo={unitBoxGeo} />
-      <TopiaryPlanter position={[-6.8, 0, 22.8]} materials={materials} unitBoxGeo={unitBoxGeo} />
-      <TopiaryPlanter position={[6.8, 0, 22.8]} materials={materials} unitBoxGeo={unitBoxGeo} />
+      {TOPIARY_PLANTER_POSITIONS.map((position) => <TopiaryPlanter key={`${position[0]}:${position[2]}`} position={position} materials={materials} unitBoxGeo={unitBoxGeo} />)}
 
       {/* Upper clerestory decorative windows on central pavilion */}
       {[-8.8, 8.8].map((wx) => (
@@ -233,12 +229,12 @@ export function MuseumExterior({ materials }: MuseumExteriorProps) {
 
       {/* Portico entablature architrave & frieze */}
       <mesh
-        position={[0, floorY + columnHeight + 0.58, porticoBaseZ + 0.05]}
+        position={entablature.position}
         material={materials.stoneTrim}
         castShadow
         receiveShadow
       >
-        <boxGeometry args={[porticoWidth + 0.6, 1.16, porticoDepth + 0.4]} />
+        <boxGeometry args={entablature.size} />
       </mesh>
       {/* Antique brass frieze trim */}
       <mesh
@@ -249,18 +245,18 @@ export function MuseumExterior({ materials }: MuseumExteriorProps) {
       </mesh>
       {/* Projecting cornice ledge */}
       <mesh
-        position={[0, floorY + columnHeight + 1.24, porticoBaseZ + 0.1]}
+        position={cornice.position}
         material={materials.lightMarble}
         castShadow
         receiveShadow
       >
-        <boxGeometry args={[porticoWidth + 1.3, 0.28, porticoDepth + 0.9]} />
+        <boxGeometry args={cornice.size} />
       </mesh>
 
       {/* Bevelled triangular classical pediment */}
       <mesh
         geometry={pedimentGeo}
-        position={[0, floorY + columnHeight + 1.36, porticoBaseZ + 0.05]}
+        position={[0, PORTICO_PEDIMENT.baseY, PORTICO_PEDIMENT.centerZ]}
         material={materials.ivoryLimestone}
         castShadow
         receiveShadow
@@ -348,43 +344,43 @@ export function MuseumExterior({ materials }: MuseumExteriorProps) {
 
       {/* Central Grand Hall exterior cornice & balustrade parapet */}
       <mesh
-        position={[0, ELEVATIONS.exteriorCorniceY, -15]}
+        position={centralCornice.position}
         material={materials.stoneTrim}
         castShadow
         receiveShadow
       >
-        <boxGeometry args={[GRAND_HALL_DIMS.width + 1.4, 0.54, 46.8]} />
+        <boxGeometry args={centralCornice.size} />
       </mesh>
       <mesh
         position={[0, ELEVATIONS.exteriorCorniceY + 0.3, facadeFrontZ + 0.25]}
         material={materials.lightMarble}
         castShadow
       >
-        <boxGeometry args={[GRAND_HALL_DIMS.width + 1.9, 0.26, 0.9]} />
+        <boxGeometry args={[CENTRAL_ROOF_STRUCTURE[0].maxX - CENTRAL_ROOF_STRUCTURE[0].minX + 0.5, 0.26, 0.9]} />
       </mesh>
 
       {/* Low slate hipped roof crowning central pavilion (set back gracefully behind pediment) */}
       <mesh
-        position={[0, ELEVATIONS.exteriorCorniceY + 1.1, -16.5]}
+        position={centralRoof.position}
         material={materials.slateRoof}
         castShadow
         receiveShadow
       >
-        <boxGeometry args={[21.6, 1.5, 40.0]} />
+        <boxGeometry args={centralRoof.size} />
       </mesh>
       {/* Subtle central skylight lantern box rising above roof */}
       <mesh
-        position={[0, ELEVATIONS.exteriorCorniceY + 2.85, 0]}
+        position={lantern.position}
         material={materials.stoneTrim}
         castShadow
       >
-        <boxGeometry args={[9.2, 1.0, 6.2]} />
+        <boxGeometry args={lantern.size} />
       </mesh>
       <mesh
-        position={[0, ELEVATIONS.exteriorCorniceY + 3.4, 0]}
+        position={glazing.position}
         material={materials.skylightGlass}
       >
-        <boxGeometry args={[8.6, 0.14, 5.6]} />
+        <boxGeometry args={glazing.size} />
       </mesh>
 
       {/* Side balustrade runs on top of Grand Hall side roof edges */}

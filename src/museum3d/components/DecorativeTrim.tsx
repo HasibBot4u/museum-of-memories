@@ -1,5 +1,8 @@
 import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
+import { portalPieces, type INSPECTION_PORTALS } from '../layout/inspectionGeometry';
+import { ELEVATIONS, WALL_THICKNESS } from '../layout/museumDimensions';
+import { aabbCenterAndSize } from '../layout/museumStructure';
 import type { MuseumMaterialSet } from '../materials/museumMaterials';
 
 interface BalustradeRunProps {
@@ -157,46 +160,22 @@ export function WainscotStrip({
 }
 
 interface ArchOpeningHeaderProps {
-  position: readonly [number, number, number];
-  width: number;
-  depth: number;
-  rotationY?: number;
+  portal: (typeof INSPECTION_PORTALS)[number];
   materials: MuseumMaterialSet;
 }
 
 /**
  * Framed classical portal surround with keystone lintel and gold cornice band.
  */
-export function PortalSurround({
-  position,
-  width,
-  depth,
-  rotationY = 0,
-  materials,
-}: ArchOpeningHeaderProps) {
-  const jambW = 0.34;
+export function PortalSurround({ portal, materials }: ArchOpeningHeaderProps) {
+  const { x, z, angle, width, height } = portal;
   return (
-    <group position={[position[0], position[1], position[2]]} rotation={[0, rotationY, 0]}>
-      {/* Left jamb */}
-      <mesh position={[-(width / 2 + jambW / 2), -2.4, 0]} material={materials.stoneTrim}>
-        <boxGeometry args={[jambW, 4.8, depth + 0.18]} />
-      </mesh>
-      {/* Right jamb */}
-      <mesh position={[width / 2 + jambW / 2, -2.4, 0]} material={materials.stoneTrim}>
-        <boxGeometry args={[jambW, 4.8, depth + 0.18]} />
-      </mesh>
-      {/* Lintel entablature */}
-      <mesh position={[0, 0.22, 0]} material={materials.stoneTrim}>
-        <boxGeometry args={[width + jambW * 2 + 0.32, 0.44, depth + 0.26]} />
-      </mesh>
-      {/* Antique gold frieze accent */}
-      <mesh position={[0, 0.48, 0]} material={materials.antiqueGold}>
-        <boxGeometry args={[width + jambW * 2 + 0.44, 0.08, depth + 0.32]} />
-      </mesh>
-      {/* Keystone centerpiece */}
-      <mesh position={[0, 0.22, 0]} material={materials.lightMarble}>
-        <boxGeometry args={[0.56, 0.64, depth + 0.38]} />
-      </mesh>
+    <group position={[x, ELEVATIONS.groundFloorY + height, z]} rotation={[0, angle, 0]}>
+      {portalPieces(width, WALL_THICKNESS, height).map((box) => {
+        const { position, size } = aabbCenterAndSize(box);
+        const material = box.id === 'frieze' ? materials.antiqueGold : box.id === 'keystone' ? materials.lightMarble : materials.stoneTrim;
+        return <mesh key={box.id} position={position} material={material}><boxGeometry args={size} /></mesh>;
+      })}
     </group>
   );
 }
